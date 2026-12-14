@@ -161,11 +161,13 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
 
     private fun mediaSource(ch: Channel): MediaSource {
-        val headers = listOfNotNull("User-Agent" to (ch.userAgent ?: USER_AGENT), ch.referrer?.let { "Referer" to it }).toMap()
+        val ua = ch.userAgent ?: USER_AGENT
+        val extra = ch.headers + listOfNotNull(ch.referrer?.let { "Referer" to it }) // e.g. url|X-Forwarded-For=...
+        val headers = extra + ("User-Agent" to ua) // license requests get the same headers
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(false) // S-4: no https -> http downgrade
-            .setUserAgent(headers.getValue("User-Agent"))
-            .apply { ch.referrer?.let { setDefaultRequestProperties(mapOf("Referer" to it)) } }
+            .setUserAgent(ua)
+            .setDefaultRequestProperties(extra)
         val factory = DefaultMediaSourceFactory(http) // S-5: http(s) only, no file/content/asset data sources
         val item = MediaItem.Builder().setUri(ch.url)
         val key = ch.licenseKey

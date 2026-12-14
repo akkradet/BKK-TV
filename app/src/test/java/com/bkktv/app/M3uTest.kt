@@ -89,4 +89,25 @@ class M3uTest {
     @Test fun scheme_is_case_insensitive() { // N5
         assertEquals(listOf("HTTP://s/1"), parseM3u("#EXTM3U\n#EXTINF:-1,A\nHTTP://s/1\n").channels.map { it.url })
     }
+
+    @Test fun pipe_headers_are_split_from_the_url() {
+        val ch = parseM3u("#EXTM3U\n#EXTINF:-1,A\nhttps://h/live/index.mpd|X-Forwarded-For=1.2.3.4&Origin=https%3A%2F%2Fh\n").channels.single()
+        assertEquals("https://h/live/index.mpd", ch.url)
+        assertEquals("https://h/live/index.mpd", ch.key)
+        assertEquals(mapOf("X-Forwarded-For" to "1.2.3.4", "Origin" to "https://h"), ch.headers)
+    }
+
+    @Test fun pipe_user_agent_and_referer_win_over_vlcopt() {
+        val ch = parseM3u("#EXTM3U\n#EXTINF:-1,A\n#EXTVLCOPT:http-user-agent=Vlc\nhttp://h/a.m3u8|User-Agent=Pipe%2F1.0&Referer=http://r/\n").channels.single()
+        assertEquals("Pipe/1.0", ch.userAgent)
+        assertEquals("http://r/", ch.referrer)
+        assertEquals(emptyMap<String, String>(), ch.headers)
+    }
+
+    @Test fun pipe_headers_reject_injection_and_bad_names() {
+        val ch = parseM3u("#EXTM3U\n#EXTINF:-1,A\nhttp://h/a.mpd|X-Ok=1&X-Bad=a%0D%0AEvil:%201&Bad Name=2&=3&NoValue=\n").channels.single()
+        assertEquals(mapOf("X-Ok" to "1"), ch.headers)
+    }
+
+    @Test fun pipe_on_a_non_http_url_is_still_dropped() = assertEquals(0, parseM3u("#EXTM3U\n#EXTINF:-1,A\nfile:///x|X-A=1\n").channels.size)
 }

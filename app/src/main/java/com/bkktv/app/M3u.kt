@@ -11,6 +11,8 @@ data class Channel(
     val referrer: String? = null,
     val licenseType: String? = null,
     val licenseKey: String? = null,
+    /** Extra request headers from the Kodi-style `url|Name=value&Name2=value2` suffix. */
+    val headers: Map<String, String> = emptyMap(),
     /** Unique id for favorites/order/last-played; playlists often repeat a url, so duplicates get a "#n" suffix. */
     val key: String = url,
 )
@@ -59,19 +61,24 @@ fun parseM3u(text: String): Playlist {
             }
             line.startsWith("#") -> {}
             else -> {
-                if (hasInf && isUrl(line)) { // S-5: http/https streams only
-                    var dup = seen[line] ?: 0
-                    var key = if (dup == 0) line else "$line#$dup"
-                    while (!used.add(key)) key = "$line#${++dup}" // L6: a literal "#n" url cannot collide
-                    seen[line] = dup + 1
+                val pipe = line.indexOf('|')
+                val url = if (pipe >= 0) line.substring(0, pipe).trim() else line
+                if (hasInf && isUrl(url)) { // S-5: http/https streams only
+                    val piped = if (pipe >= 0) pipeHeaders(line.substring(pipe + 1)) else NO_PIPE
+                    var dup = seen[url] ?: 0
+                    var key = if (dup == 0) url else "$url#$dup"
+                    while (!used.add(key)) key = "$url#${++dup}" // L6: a literal "#n" url cannot collide
+                    seen[url] = dup + 1
                     channels += Channel(
                         number = attrs["tvg-chno"]?.toIntOrNull() ?: (channels.size + 1),
-                        name = name.ifEmpty { attrs["tvg-name"] ?: line },
-                        url = line,
+                        name = name.ifEmpty { attrs["tvg-name"] ?: url },
+                        url = url,
                         logo = attrs["tvg-logo"]?.takeIf(::isUrl),
                         tvgId = attrs["tvg-id"]?.ifBlank { null },
                         group = attrs["group-title"]?.ifBlank { null },
-                        userAgent = ua, referrer = ref, licenseType = lType, licenseKey = lKey,
+                        // the url's own |User-Agent= / |Referer= win over #EXTVLCOPT
+                        userAgent = piped.ua ?: ua, referrer = piped.ref ?: ref, licenseType = lType, licenseKey = lKey,
+                        headers = piped.other,
                         key = key,
                     )
                 }
@@ -80,6 +87,32 @@ fun parseM3u(text: String): Playlist {
         }
     }
     return Playlist(channels, epg)
+}
+
+private class Piped(val ua: String?, val ref: String?, val other: Map<String, String>)
+
+private val NO_PIPE = Piped(null, null, emptyMap())
+
+private val HEADER_NAME = Regex("[A-Za-z0-9-]+")
+
+/** `Name=value&Name2=value2` after the `|`; values are url-encoded. Names must be header tokens and values single-line (no header injection). */
+private fun pipeHeaders(spec: String): Piped {
+    var ua: String? = null
+    var ref: String? = null
+    val other = LinkedHashMap<String, String>()
+    for (pair in spec.split('&')) {
+        val eq = pair.indexOf('=')
+        if (eq <= 0) continue
+        val name = pair.substring(0, eq).trim()
+        val value = runCatching { java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8") }.getOrDefault(pair.substring(eq + 1)).trim()
+        if (!HEADER_NAME.matches(name) || value.isEmpty() || value.any { it == '\r' || it == '\n' || it == '\u0000' }) continue
+        when (name.lowercase()) {
+            "user-agent" -> ua = value
+            "referer", "referrer" -> ref = value
+            else -> other[name] = value
+        }
+    }
+    return Piped(ua, ref, other)
 }
 
 private fun firstCommaOutsideQuotes(line: String): Int {
