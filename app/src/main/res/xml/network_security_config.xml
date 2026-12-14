@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- S-4 (user decision, fix round 2): IPTV playlists/streams are often plain http on arbitrary hosts, so cleartext
+     stays allowed. Only system CAs are trusted; user-installed CAs are not (API 24+). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

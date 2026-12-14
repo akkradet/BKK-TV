@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BKK TV</string>
+    <string name="tab_all">All</string>
+    <string name="channels">Channels</string>
+    <string name="tab_favorites">Favorites</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="audio">Audio</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="stream_info">Stream Info</string>
+    <string name="favorite">Favorite</string>
+    <string name="unfavorite">Unfavorite</string>
+    <string name="settings">Settings</string>
+    <string name="off">Off</string>
+    <string name="close">Close</string>
+    <string name="no_program">No program information</string>
+    <string name="no_favorites">No favorite channels yet</string>
+    <string name="no_tracks">No tracks available</string>
+    <string name="loading">Loading…</string>
+    <string name="load_error">Could not load playlist: %1$s</string>
+    <string name="play_error">Playback error: %1$s. Press OK on Play to retry</string>
+    <string name="no_channel">No channel %1$d</string>
+    <string name="no_playlist">Open Settings and enter a playlist URL</string>
+    <string name="playlist_url">Playlist URL (M3U/M3U8)</string>
+    <string name="epg_url">EPG URL override (XMLTV, optional)</string>
+    <string name="reload">Save and reload</string>
+    <string name="move_hint">Move: Up/Down, OK to finish</string>
+    <string name="resolution">Resolution</string>
+    <string name="bitrate">Bitrate</string>
+    <string name="codecs">Codecs</string>
+    <string name="video">Video</string>
+    <string name="audio_label">Audio</string>
+    <string name="unknown">Unknown</string>
+    <string name="cleartext_credentials_warning">Warning: this http:// URL contains a username, password or token. It is sent unencrypted and anyone on the network can read it. Use https:// if your provider supports it.</string>
+</resources>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BKK TV</string>
+    <string name="tab_all">ทั้งหมด</string>
+    <string name="channels">ช่อง</string>
+    <string name="tab_favorites">รายการโปรด</string>
+    <string name="play">เล่น</string>
+    <string name="pause">หยุดชั่วคราว</string>
+    <string name="audio">เสียง</string>
+    <string name="subtitles">คำบรรยาย</string>
+    <string name="stream_info">ข้อมูลสตรีม</string>
+    <string name="favorite">เพิ่มโปรด</string>
+    <string name="unfavorite">เอาออกจากโปรด</string>
+    <string name="settings">ตั้งค่า</string>
+    <string name="off">ปิด</string>
+    <string name="close">ปิด</string>
+    <string name="no_program">ไม่มีข้อมูลรายการ</string>
+    <string name="no_favorites">ยังไม่มีช่องโปรด</string>
+    <string name="no_tracks">ไม่มีแทร็กให้เลือก</string>
+    <string name="loading">กำลังโหลด…</string>
+    <string name="load_error">โหลดเพลย์ลิสต์ไม่สำเร็จ: %1$s</string>
+    <string name="play_error">เล่นไม่สำเร็จ: %1$s กด OK ที่ปุ่มเล่นเพื่อลองใหม่</string>
+    <string name="no_channel">ไม่มีช่อง %1$d</string>
+    <string name="no_playlist">ไปที่ตั้งค่าแล้วใส่ URL เพลย์ลิสต์</string>
+    <string name="playlist_url">URL เพลย์ลิสต์ (M3U/M3U8)</string>
+    <string name="epg_url">URL ผังรายการ EPG (XMLTV, ไม่บังคับ)</string>
+    <string name="reload">บันทึกและโหลดใหม่</string>
+    <string name="move_hint">ย้าย: ขึ้น/ลง, กด OK เมื่อเสร็จ</string>
+    <string name="resolution">ความละเอียด</string>
+    <string name="bitrate">บิตเรต</string>
+    <string name="codecs">โคเดก</string>
+    <string name="video">วิดีโอ</string>
+    <string name="audio_label">เสียง</string>
+    <string name="unknown">ไม่ทราบ</string>
+    <string name="cleartext_credentials_warning">คำเตือน: URL แบบ http:// นี้มีชื่อผู้ใช้ รหัสผ่าน หรือโทเค็น ซึ่งส่งแบบไม่เข้ารหัส คนในเครือข่ายเดียวกันอ่านได้ ถ้าผู้ให้บริการรองรับ ให้ใช้ https:// แทน</string>
+</resources>

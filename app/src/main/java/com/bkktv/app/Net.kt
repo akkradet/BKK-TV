@@ -1,0 +1,145 @@
+package com.bkktv.app
+
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.BufferedInputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
+import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
+
+const val USER_AGENT = "BKKTV/1.0"
+const val PLAYLIST_MAX_BYTES = 20L * 1024 * 1024 // SAC-1 (product numbers from the security review)
+const val EPG_MAX_BYTES = 150L * 1024 * 1024
+const val PLAYLIST_TIMEOUT_MS = 60_000L
+const val EPG_TIMEOUT_MS = 300_000L
+
+private val CREDENTIAL_PARAMS = setOf(
+    "username", "user", "password", "pass", "passwd", "pwd", "secret", "pin",
+    "token", "access_token", "auth_token", "key", "api_key", "apikey", "auth", "sid", "mac",
+)
+// Xtream-style: /<user>/<pass>/get.php, /live/<user>/<pass>/<id>.ts
+private val XTREAM_ENDPOINTS = setOf("get.php", "xmltv.php", "player_api.php", "panel_api.php", "m3u", "m3u_plus")
+private val XTREAM_PREFIXES = setOf("live", "movie", "series", "timeshift", "playlist")
+
+/** S-4 / R2-4: an http (cleartext) URL that likely carries credentials in userinfo, path or query. */
+fun exposesCredentials(url: String): Boolean {
+    val u = url.trim()
+    if (!u.startsWith("http://", ignoreCase = true)) return false
+    val rest = u.substring(7)
+    val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+    if ('@' in authority) return true
+    val path = rest.substring(authority.length).substringBefore('?').substringBefore('#')
+    val seg = path.split('/').filter { it.isNotEmpty() }.map { it.lowercase() }
+    if (seg.size >= 3 && seg.last() in XTREAM_ENDPOINTS) return true
+    if (seg.size >= 4 && seg.first() in XTREAM_PREFIXES) return true // /live/<user>/<pass>/<id>; 3 segments is too common (R3-4)
+    val query = rest.substringAfter('?', "").substringBefore('#')
+    val names = query.split('&', ';').map { p ->
+        val name = p.substringBefore('=')
+        (runCatching { URLDecoder.decode(name, "UTF-8") }.getOrDefault(name)).lowercase()
+    }.toSet()
+    return names.any { it in CREDENTIAL_PARAMS } || ("u" in names && "p" in names) // lone ?p=2 / ?u=x are usually paging
+}
+
+/** R2-5: an https request whose final URL (after redirects) is no longer https. */
+fun isDowngrade(requested: String, final: URL) =
+    requested.trim().startsWith("https://", ignoreCase = true) && !final.protocol.equals("https", ignoreCase = true)
+
+class FetchTimeoutException(ms: Long) : IOException("Timed out after ${ms / 1000} s")
+class TooLargeException(max: Long) : IOException("Response larger than ${max / (1024 * 1024)} MB")
+
+/** Throws [TooLargeException] once more than [max] bytes have been read (S-1). */
+class CappedInputStream(input: InputStream, private val max: Long) : FilterInputStream(input) {
+    private var count = 0L
+    private fun add(n: Long) { count += n; if (count > max) throw TooLargeException(max) }
+    override fun read(): Int = super.read().also { if (it >= 0) add(1) }
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) add(it.toLong()) }
+    override fun skip(n: Long): Long = super.skip(n).also { if (it > 0) add(it) }
+    override fun markSupported() = false
+}
+
+/** Gunzips by magic bytes so .xml and .xml.gz both work; the cap applies to the decompressed bytes. */
+fun openBody(raw: InputStream, maxBytes: Long): InputStream {
+    val b = BufferedInputStream(raw)
+    b.mark(2)
+    val gz = b.read() == 0x1f && b.read() == 0x8b
+    b.reset()
+    return CappedInputStream(if (gz) GZIPInputStream(b) else b, maxBytes)
+}
+
+/**
+ * GETs an http(s) URL (S-5) and parses the body on IO with a byte cap and a total deadline (S-1).
+ * On timeout the connection is disconnected, which unblocks a read stuck on a slow-drip server.
+ */
+suspend fun <T> fetch(url: String, maxBytes: Long, timeoutMs: Long, parse: (InputStream) -> T): T {
+    if (!isUrl(url)) throw IOException("Only http/https URLs are supported")
+    val c = withContext(Dispatchers.IO) { URL(url.trim()).openConnection() as HttpURLConnection }
+    val t0 = System.nanoTime()
+    try {
+        return withTimeout(timeoutMs) {
+            launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { c.disconnect() } }
+            withContext(Dispatchers.IO) {
+                c.connectTimeout = 15_000; c.readTimeout = 30_000
+                c.setRequestProperty("User-Agent", USER_AGENT)
+                if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+                if (isDowngrade(url, c.url)) throw IOException("Redirect from https to http refused") // R2-5
+                openBody(c.inputStream, maxBytes).use(parse)
+            }.also { coroutineContext.cancelChildren() }
+        }
+    } catch (e: TimeoutCancellationException) {
+        throw FetchTimeoutException(timeoutMs)
+    } catch (e: IOException) { // the watchdog's disconnect surfaces as a socket error
+        currentCoroutineContext().ensureActive() // R4-1: a cancelled caller gets CancellationException, never "Socket closed"
+        throw if ((System.nanoTime() - t0) / 1_000_000 >= timeoutMs) FetchTimeoutException(timeoutMs) else e
+    } finally {
+        withContext(NonCancellable + Dispatchers.IO) { c.disconnect() } // never on the main thread
+    }
+}
+
+const val LOGO_MAX_BYTES = 2L * 1024 * 1024
+const val LOGO_DISK_CACHE_BYTES = 20L * 1024 * 1024
+
+/**
+ * R2-2 / R2-3: client for channel logos. No https -> http redirect (http -> https is followed), a total deadline,
+ * and a 2 MB body cap (by Content-Length up front, and by counting for chunked bodies).
+ * An application interceptor (R3-1/R3-2): it sees the final URL after redirects and the body after gunzip,
+ * where Content-Length is dropped, so the counter is what enforces the cap for gzip responses.
+ */
+/** R4-3: one logo client per process, shared by every TvState's ImageLoader (shutdown() does not release it). */
+val logoClient: OkHttpClient by lazy { logoHttpClient() }
+
+fun logoHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    .callTimeout(15, TimeUnit.SECONDS)
+    .addInterceptor { chain ->
+        val req = chain.request()
+        val r = chain.proceed(req)
+        if (isDowngrade(req.url.toString(), r.request.url.toUrl())) { r.close(); throw IOException("Redirect from https to http refused") }
+        val body = r.body ?: return@addInterceptor r
+        if (body.contentLength() > LOGO_MAX_BYTES) { r.close(); throw TooLargeException(LOGO_MAX_BYTES) }
+        val capped = object : ForwardingSource(body.source()) {
+            var count = 0L
+            override fun read(sink: Buffer, byteCount: Long) = super.read(sink, byteCount).also {
+                if (it > 0) { count += it; if (count > LOGO_MAX_BYTES) throw TooLargeException(LOGO_MAX_BYTES) }
+            }
+        }
+        r.newBuilder().body(capped.buffer().asResponseBody(body.contentType(), body.contentLength())).build()
+    }
+    .build()
