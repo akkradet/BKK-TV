@@ -211,13 +211,20 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             if (resume != null && current?.key != resume.key) play(resume)
             val epgUrls = store.epgUrl.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: playlist.epgUrls
             epg = null
-            // R4-2: keep only the playlist's channels, so the EPG caps count only guide data that can be shown
-            val ids = playlist.channels.mapNotNullTo(HashSet()) { it.tvgId?.lowercase() }
-            val names = playlist.channels.mapTo(HashSet()) { it.name.trim().lowercase() }
-            for (u in epgUrls) {
-                val now = System.currentTimeMillis()
-                val e = load { fetch(u, EPG_MAX_BYTES, EPG_TIMEOUT_MS) { parseXmltv(it, now - 3 * 3600_000L, now + 36 * 3600_000L, wantedIds = ids, wantedNames = names) } }.getOrNull()
-                if (e != null) { epg = e; break }
+            // R4-2: keep only the playlist's channels, so the EPG caps count only guide data that can be shown.
+            // R5-1: built on IO inside load {}, so a huge playlist neither blocks the main thread nor crashes on OOM
+            val (ids, names) = load {
+                withContext(Dispatchers.IO) {
+                    playlist.channels.mapNotNullTo(HashSet()) { it.tvgId?.lowercase() } to playlist.channels.mapTo(HashSet()) { it.name.trim().lowercase() }
+                }
+            }.getOrNull() ?: return@launch
+            while (true) { // L2: the guide covers 36 h, so refresh it while the app stays open; a failed refresh keeps the old guide
+                for (u in epgUrls) {
+                    val now = System.currentTimeMillis()
+                    val e = load { fetch(u, EPG_MAX_BYTES, EPG_TIMEOUT_MS) { parseXmltv(it, now - 3 * 3600_000L, now + 36 * 3600_000L, wantedIds = ids, wantedNames = names) } }.getOrNull()
+                    if (e != null) { epg = e; break }
+                }
+                delay(EPG_REFRESH_MS) // cancelled with loadJob on the next reload()
             }
         }
     }

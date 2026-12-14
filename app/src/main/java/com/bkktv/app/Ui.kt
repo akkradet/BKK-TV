@@ -165,9 +165,6 @@ fun TvApp(s: TvState) {
                 }
             },
         )
-        s.message?.takeIf { s.overlay != Overlay.Settings }?.let {
-            Text(it, color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.Center).background(Panel, RoundedCornerShape(8.dp)).padding(16.dp))
-        }
         if (s.digits.isNotEmpty()) Text(
             s.digits, color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.TopEnd).padding(32.dp).background(Panel, RoundedCornerShape(12.dp)).padding(horizontal = 24.dp, vertical = 8.dp),
@@ -180,6 +177,10 @@ fun TvApp(s: TvState) {
             Overlay.Subtitles -> TrackPicker(s, C.TRACK_TYPE_TEXT)
             Overlay.StreamInfo -> StreamInfo(s)
             Overlay.None -> {}
+        }
+        // drawn after the overlay so the sidebar cannot hide it; not over Settings or the centred dialogs
+        s.message?.takeIf { s.overlay == Overlay.None || s.overlay == Overlay.Info || s.overlay == Overlay.Sidebar }?.let {
+            Text(it, color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.Center).background(Panel, RoundedCornerShape(8.dp)).padding(16.dp))
         }
     }
 }

@@ -96,7 +96,7 @@ fun parseXmltv(
     wantedNames: Set<String>? = null,
 ): Epg {
     val filter = wantedIds != null || wantedNames != null
-    val keepIds = HashSet(wantedIds.orEmpty()) // grows by at most one id per kept name, so it stays bounded
+    val nameIds = HashSet<String>() // R5-1: ids mapped from wanted names, kept apart so wantedIds is never copied; bounded by EPG_MAX_NAMES
     val b = BufferedInputStream(input)
     b.mark(PROLOG_MAX_BYTES)
     val head = ByteArray(PROLOG_MAX_BYTES)
@@ -134,13 +134,13 @@ fun parseXmltv(
                 "display-name" -> {
                     val k = text.toString().trim().lowercase()
                     val wanted = !filter || wantedNames?.contains(k) == true
-                    if (inName && wanted && chId.isNotEmpty() && names.size < EPG_MAX_NAMES && k !in names) { names[k] = chId; keepIds += chId }
+                    if (inName && wanted && chId.isNotEmpty() && names.size < EPG_MAX_NAMES && k !in names) { names[k] = chId; nameIds += chId }
                     inName = false
                 }
                 "title" -> if (inTitle) { title = text.toString().trim(); inTitle = false }
                 "programme" -> {
                     val known = stop > start && stop >= minStop
-                    if (start > 0 && (stop == 0L || known) && start <= maxStart && progId.isNotEmpty() && (!filter || progId in keepIds) && count < maxProgrammes) {
+                    if (start > 0 && (stop == 0L || known) && start <= maxStart && progId.isNotEmpty() && (!filter || wantedIds?.contains(progId) == true || progId in nameIds) && count < maxProgrammes) {
                         progs.getOrPut(progId) { ArrayList() } += Programme(start, stop, title.orEmpty())
                         count++
                     }
