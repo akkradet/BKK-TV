@@ -230,4 +230,23 @@ class ChannelsTest {
         assertEquals(pinHash("1234", "s"), pinHash("1234", "s"))
         assertEquals(false, pinHash("1234", "s") == pinHash("1234", "t"))
     }
+
+    @Test fun backup_round_trip() {
+        val prefs = mapOf<String, Any>("playlist" to "http://h/a b?x=1\tz", "fav" to "k1\nk2\\k3", "active" to 2, "big" to 5_000_000_000L,
+            "autostart" to true, "f" to 1.5f, "p1.order_all" to "a\nb")
+        assertEquals(prefs, decodeBackup(encodeBackup(prefs)))
+        assertEquals(prefs, decodeBackup("\uFEFF" + encodeBackup(prefs).replace("\n", "\r\n")))
+        assertNull(decodeBackup("hello\ns\tk\tv"))
+        assertNull(decodeBackup(BACKUP_HEADER + "\ni\tactive\tnot-a-number"))
+        assertNull(decodeBackup(BACKUP_HEADER + "\nx\tk\tv"))
+        assertEquals(emptyMap<String, Any>(), decodeBackup(BACKUP_HEADER + "\n"))
+    }
+
+    @Test fun multipart_file_field() {
+        val body = "--XyZ\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nno\r\n" +
+            "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nline1\nline2\r\n--XyZ--\r\n"
+        assertEquals("line1\nline2", multipartField(body, "multipart/form-data; boundary=XyZ", "file"))
+        assertNull(multipartField(body, "multipart/form-data", "file"))
+        assertNull(multipartField(body, "multipart/form-data; boundary=XyZ", "missing"))
+    }
 }

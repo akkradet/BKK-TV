@@ -106,6 +106,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
@@ -209,6 +210,13 @@ fun TvApp(s: TvState) {
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 }
             },
+            update = { v ->
+                v.resizeMode = when (s.aspectOf(s.current)) {
+                    ASPECT_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    ASPECT_STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+            },
         )
         // a channel that fails before its first frame would otherwise show the previous channel's last picture
         if (!s.frameShown && s.message != null) Box(Modifier.fillMaxSize().background(Color.Black))
@@ -232,6 +240,7 @@ fun TvApp(s: TvState) {
             Overlay.Playlists -> PlaylistsDialog(s)
             Overlay.Reminder -> ReminderDialog(s)
             Overlay.More -> MoreDialog(s)
+            Overlay.Aspect -> AspectDialog(s)
             Overlay.None -> {}
         }
         // drawn after the overlay so the sidebar cannot hide it; not over Settings or the centred dialogs
@@ -437,8 +446,12 @@ private fun Sidebar(s: TvState) {
     DisposableEffect(moving) { val m = moving; onDispose { if (m != null) s.persistOrder(movingTab) } } // M6: one write per move session
 
     fun move(d: Int) { moved(list.map { it.key }, moving, d)?.let { s.setOrder(s.tab, it) } }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+    var focused by remember { mutableStateOf<Channel?>(null) } // the channel the preview beside the list shows
 
-    Column(Modifier.width(380.dp).fillMaxHeight().background(Panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row {
+    Column(Modifier.width(400.dp).fillMaxHeight().background(Panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val tabs = listOf(
             stringResource(R.string.tab_all) to Icons.AutoMirrored.Filled.List,
             stringResource(R.string.tab_favorites) to Icons.Filled.Star,
@@ -463,7 +476,8 @@ private fun Sidebar(s: TvState) {
                 val isMoving = moving == ch.key
                 Focusable(
                     onClick = { if (isMoving) s.moving = null else s.playFrom(ch) },
-                    modifier = Modifier.fillMaxWidth().then(if (ch.key == target?.key) Modifier.focusRequester(targetFocus) else Modifier),
+                    modifier = Modifier.fillMaxWidth().then(if (ch.key == target?.key) Modifier.focusRequester(targetFocus) else Modifier)
+                        .onFocusChanged { if (it.isFocused) focused = ch },
                     onLongClick = { s.menuChannel = ch; s.overlay = Overlay.ChannelMenu },
                     onKey = { e ->
                         when {
@@ -479,10 +493,17 @@ private fun Sidebar(s: TvState) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AsyncImage(ch.logo, null, s.images, Modifier.size(44.dp), contentScale = ContentScale.Fit)
                         Text("${ch.number}", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.width(34.dp))
-                        Text(
-                            ch.name, color = if (ch.key == s.current?.key) Accent else Color.White, fontSize = 17.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(ch.name, color = if (ch.key == s.current?.key) Accent else Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val prog = s.epg?.current(ch, now)
+                            if (prog != null) {
+                                Text(prog.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                LinearProgressIndicator(
+                                    progress = { ((now - prog.start).toFloat() / (prog.stop - prog.start)).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp).height(3.dp), color = Accent, trackColor = Color.White.copy(alpha = 0.2f),
+                                )
+                            }
+                        }
                         QualityBadge(s.quality(ch))
                         if (s.isLocked(ch)) Icon(Icons.Filled.Lock, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
                         if (isMoving) Text("↕", color = Accent, fontSize = 20.sp)
@@ -491,6 +512,8 @@ private fun Sidebar(s: TvState) {
                 }
             }
         }
+    }
+    focused?.takeIf { moving == null }?.let { ChannelPreview(s, it, now, Modifier.padding(start = 24.dp, top = 80.dp).width(460.dp)) }
     }
 }
 
@@ -502,8 +525,9 @@ private const val SEC_GENERAL = 4
 private const val SEC_NETWORK = 5
 private const val SEC_UPDATE = 6
 private const val SEC_ABOUT = 7
+private const val SEC_BACKUP = 8
 
-private val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves after z made absolute
+internal val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves after z made absolute
     "PhoneAndroid",
     "M16 1H8C6.34 1 5 2.34 5 4v16c0 1.66 1.34 3 3 3h8c1.66 0 3-1.34 3-3V4c0-1.66-1.34-3-3-3zM14 21h-4v-1h4v1zM17.25 18H6.75V4h10.5v14z",
 )
@@ -527,6 +551,7 @@ private fun SettingsScreen(s: TvState) {
         SEC_PIN to (R.string.section_pin to Icons.Filled.Lock),
         SEC_NETWORK to (R.string.section_network to WifiIcon),
         SEC_GENERAL to (R.string.section_general to Icons.Filled.Settings),
+        SEC_BACKUP to (R.string.section_backup to BackupIcon),
         SEC_UPDATE to (R.string.section_update to Icons.Filled.Refresh),
         SEC_ABOUT to (R.string.section_about to Icons.Filled.Info),
     )
@@ -536,9 +561,10 @@ private fun SettingsScreen(s: TvState) {
 
     Box(Modifier.fillMaxSize().background(Color(0xF2000000))) {
         Row(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 32.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            Column(Modifier.width(250.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ten entries do not fit a 540dp-high TV screen: the list scrolls with the focus
+            Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IconText(stringResource(R.string.settings), Icons.Filled.Settings, Color.White, 26.sp, FontWeight.Bold, iconSize = 28.dp)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 for ((id, label) in sections) {
                     val (text, icon) = label
                     Focusable(
@@ -546,7 +572,7 @@ private fun SettingsScreen(s: TvState) {
                         Modifier.fillMaxWidth().focusRequester(reqs.getValue(id)).onFocusChanged { if (it.isFocused) s.settingsSection = id },
                     ) { Label(stringResource(text), icon, color = if (id == sec) Accent else Color.White) }
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(10.dp))
                 Focusable({ s.overlay = Overlay.None }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.close), Icons.Filled.Close) }
             }
             var inPlaylist by remember { mutableStateOf(false) } // a text field keeps LEFT for its cursor
@@ -596,6 +622,7 @@ private fun SettingsScreen(s: TvState) {
                     SEC_NETWORK -> NetworkSection(s)
                     SEC_UPDATE -> UpdateSection(s)
                     SEC_ABOUT -> AboutSection(s)
+                    SEC_BACKUP -> BackupSection(s)
                     SEC_GENERAL -> {
                         var auto by remember { mutableStateOf(s.store.autostart) }
                         Focusable({ auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }) {

@@ -23,6 +23,8 @@ import kotlin.concurrent.thread
  */
 class RemoteInput(
     private val current: () -> Pair<String, String>,
+    private val backup: () -> String = { "" },
+    private val onRestore: (String) -> Unit = {},
     private val onSubmit: (playlist: String, epg: String) -> Unit,
 ) {
     private val token = newToken()
@@ -52,24 +54,33 @@ class RemoteInput(
         val req = readRequest(BufferedInputStream(DeadlineInputStream(sock.getInputStream(), REMOTE_REQUEST_MS)))
         val res = if (req == null) Response(400, page("Bad request")) else {
             val (playlist, epg) = current()
-            handleRemote(req.method, req.target, req.body, token, playlist, epg, req.headers, host)
+            handleRemote(req.method, req.target, req.body, token, playlist, epg, req.headers, host, backup)
         }
         val body = res.html.toByteArray(Charsets.UTF_8)
         val head = "HTTP/1.1 ${res.status} ${if (res.status == 200) "OK" else "Error"}\r\n" +
-            "Content-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\n" +
+            "Content-Type: ${res.contentType}\r\nContent-Length: ${body.size}\r\n" + res.extraHeaders.joinToString("") { "$it\r\n" } +
             "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n" +
             "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'\r\nConnection: close\r\n\r\n"
         sock.getOutputStream().apply { write(head.toByteArray(Charsets.US_ASCII)); write(body); flush() }
         res.submitted?.let { (p, e) -> onSubmit(p, e) }
+        res.restored?.let(onRestore)
     } catch (_: IOException) {
     } catch (_: RuntimeException) { // S6-1: one bad request must never end the server thread, let alone the app
     }
 }
 
 class Request(val method: String, val target: String, val body: String, val headers: Map<String, String> = emptyMap())
-class Response(val status: Int, val html: String, val submitted: Pair<String, String>? = null)
+class Response(
+    val status: Int,
+    val html: String,
+    val submitted: Pair<String, String>? = null,
+    val contentType: String = "text/html; charset=utf-8",
+    val extraHeaders: List<String> = emptyList(),
+    val restored: String? = null, // a checked backup to apply
+)
 
 const val REMOTE_MAX_REQUEST = 32 * 1024
+const val REMOTE_MAX_UPLOAD = 1024 * 1024 // a backup file sent to /restore
 const val REMOTE_REQUEST_MS = 10_000L
 
 /** S6-2: throws once [ms] have passed since it was opened; a socket's soTimeout bounds only each single read. */
@@ -96,7 +107,8 @@ fun readRequest(input: InputStream): Request? {
     if (parts.size != 3 || !parts[2].startsWith("HTTP/1.")) return null
     val length = lines.drop(1).firstOrNull { it.startsWith("content-length:", ignoreCase = true) }
         ?.substringAfter(':')?.trim()?.toIntOrNull() ?: 0
-    if (length < 0 || length > REMOTE_MAX_REQUEST - head.size()) return null // S6-1: never add, an Int sum can wrap negative
+    val max = if (parts[1].startsWith("/restore")) REMOTE_MAX_UPLOAD else REMOTE_MAX_REQUEST
+    if (length < 0 || length > max - head.size()) return null // S6-1: never add, an Int sum can wrap negative
     val body = ByteArray(length)
     var n = 0
     while (n < length) { val r = input.read(body, n, length - n); if (r < 0) return null; n += r }
@@ -132,7 +144,7 @@ fun maskUrl(u: String): String {
  */
 fun handleRemote(
     method: String, target: String, body: String, token: String, playlist: String, epg: String,
-    headers: Map<String, String> = emptyMap(), expectedHost: String? = null,
+    headers: Map<String, String> = emptyMap(), expectedHost: String? = null, backup: () -> String = { "" },
 ): Response {
     if (expectedHost != null) {
         if (headers["host"] != expectedHost) return Response(403, page("Forbidden"))
@@ -140,6 +152,17 @@ fun handleRemote(
         if (method == "POST" && origin != null && origin != "http://$expectedHost") return Response(403, page("Forbidden"))
     }
     val path = target.substringBefore('?')
+    val queryToken = parseForm(target.substringAfter('?', ""))["t"]
+    if (path == "/backup" && method == "GET") {
+        if (!sameToken(queryToken, token)) return Response(403, page("Scan the QR code on the TV again."))
+        return Response(200, backup(), contentType = "text/plain; charset=utf-8", extraHeaders = listOf("Content-Disposition: attachment; filename=\"bkktv-backup.txt\""))
+    }
+    if (path == "/restore" && method == "POST") {
+        if (!sameToken(queryToken, token)) return Response(403, page("Scan the QR code on the TV again."))
+        val text = multipartField(body, headers["content-type"], "file")
+        return if (text != null && decodeBackup(text) != null) Response(200, page("Restored on the TV. / กู้คืนบนทีวีแล้ว"), restored = text)
+        else Response(200, page("That is not a BKK TV backup file. / ไฟล์นี้ไม่ใช่ไฟล์สำรองของ BKK TV"))
+    }
     if (path != "/") return Response(404, page("Not found"))
     return when (method) {
         "GET" -> if (sameToken(parseForm(target.substringAfter('?', ""))["t"], token)) Response(200, form(token, "", "", playlist, epg, null, false))
@@ -192,7 +215,12 @@ private fun form(token: String, playlist: String, epg: String, savedP: String, s
     "<label for=e>EPG URL (XMLTV, optional) / URL ผังรายการ (ไม่บังคับ)</label><input id=e name=epg type=url" +
     " value='${htmlEscape(epg)}' placeholder='${htmlEscape(maskUrl(savedE))}' autocomplete=off>" +
     "<p>Leave a field empty to keep the URL saved on the TV. / เว้นว่างไว้เพื่อใช้ลิงก์เดิมที่บันทึกในทีวี</p>" +
-    "<button>Send to TV / ส่งไปที่ทีวี</button></form>"
+    "<button>Send to TV / ส่งไปที่ทีวี</button></form>" +
+    "<h3>Backup / สำรองข้อมูล</h3><p>The file holds every setting, including the playlist URLs. / ไฟล์มีการตั้งค่าทั้งหมด รวมถึงลิงก์เพลย์ลิสต์</p>" +
+    "<p><a href='/backup?t=${htmlEscape(token)}' download='bkktv-backup.txt' style='color:#00d1ff'>Download backup / ดาวน์โหลดไฟล์สำรอง</a></p>" +
+    "<form method=post action='/restore?t=${htmlEscape(token)}' enctype='multipart/form-data'>" +
+    "<label for=f>Restore from a backup file / กู้คืนจากไฟล์สำรอง</label><input id=f name=file type=file required>" +
+    "<button>Restore on TV / กู้คืนบนทีวี</button></form>"
 
 /** Q6-11: 12 characters (60 bits) from an alphabet without 0/o and 1/l, short enough to type from the screen. */
 private const val TOKEN_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"

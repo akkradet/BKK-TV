@@ -126,4 +126,23 @@ class RemoteTest {
         assertTrue(isTunnel("tun0")); assertTrue(isTunnel("ppp0")); assertTrue(isTunnel("wg0"))
         assertFalse(isTunnel("wlan0")); assertFalse(isTunnel("eth0"))
     }
+
+    @Test fun backup_download_and_restore_need_the_token() {
+        assertEquals(403, handleRemote("GET", "/backup?t=bad", "", token, "", "", backup = { "secret" }).status)
+        val ok = handleRemote("GET", "/backup?t=$token", "", token, "", "", backup = { BACKUP_HEADER + "\n" })
+        assertEquals(200, ok.status)
+        assertTrue(ok.contentType.startsWith("text/plain"))
+        assertEquals(BACKUP_HEADER + "\n", ok.html)
+        val ct = mapOf("content-type" to "multipart/form-data; boundary=B")
+        fun up(text: String) = "--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x\"\r\n\r\n$text\r\n--B--\r\n"
+        assertEquals(403, handleRemote("POST", "/restore?t=bad", up(BACKUP_HEADER), token, "", "", ct).status)
+        assertEquals(BACKUP_HEADER + "\ns\tplaylist\thttp://p", handleRemote("POST", "/restore?t=$token", up(BACKUP_HEADER + "\ns\tplaylist\thttp://p"), token, "", "", ct).restored)
+        assertNull(handleRemote("POST", "/restore?t=$token", up("not a backup"), token, "", "", ct).restored)
+    }
+
+    @Test fun restore_upload_may_be_larger_than_a_form() {
+        val big = "x".repeat(100_000)
+        assertNull(readRequest("POST / HTTP/1.1\r\nContent-Length: ${big.length}\r\n\r\n$big".byteInputStream()))
+        assertEquals(big.length, readRequest("POST /restore?t=a HTTP/1.1\r\nContent-Length: ${big.length}\r\n\r\n$big".byteInputStream())!!.body.length)
+    }
 }

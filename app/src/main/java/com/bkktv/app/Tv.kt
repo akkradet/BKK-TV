@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder, More }
+enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder, More, Aspect }
 
 enum class PinMode { Verify, New, Confirm }
 
@@ -78,6 +78,28 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var hiddenGroups by mutableStateOf(emptySet<String>())
     var menuChannel by mutableStateOf<Channel?>(null) // the channel the long-press menu is for
     var settingsSection by mutableIntStateOf(0) // the Settings section last open, kept across its sub-screens
+    var aspects by mutableStateOf(emptyMap<String, Int>()) // channel key -> picture fit, when not ASPECT_FIT
+
+    fun aspectOf(ch: Channel?) = ch?.let { aspects[it.key] } ?: ASPECT_FIT
+
+    fun setAspect(ch: Channel, mode: Int) {
+        aspects = if (mode == ASPECT_FIT) aspects - ch.key else aspects + (ch.key to mode)
+        store.saveAspects(aspects)
+        recordIds()
+    }
+
+    fun backupText() = encodeBackup(store.exportAll())
+
+    /** Applies a backup: every preference is replaced, then the app reloads as if just started. False if not a backup. */
+    fun restoreBackup(text: String): Boolean {
+        val m = decodeBackup(text) ?: return false
+        store.importAll(m)
+        dnsMode = store.dnsMode; AppDns.mode = dnsMode
+        unlocked = false; pinVersion++
+        resetForProfile()
+        reload()
+        return true
+    }
     var dnsMode by mutableIntStateOf(store.dnsMode.also { AppDns.mode = it })
 
     /** versionName and versionCode of the installed app. */
@@ -504,6 +526,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             recent = rc; hidden = hd; hiddenGroups = hg
             val (lg, rm, pf) = withContext(Dispatchers.IO) { Triple(store.lockedGroups(), store.reminders(), store.profiles()) }
             lockedGroups = lg; reminders = rm; profiles = pf
+            aspects = withContext(Dispatchers.IO) { store.aspects() }
             startReminders()
             if (url.isEmpty()) { message = ctx.getString(R.string.no_playlist); overlay = Overlay.Settings; return@launch }
             val pl = load { fetchPlaylist(url) }
@@ -595,7 +618,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     /** Channel keys are urls, so a rotated token would drop favorites, custom order, badges and the last channel. */
     private fun carryOverKeys(chs: List<Channel>) {
         val last = store.lastChannel
-        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + recent + hidden + reminders.map { it.key } + last, chs, channelIds)
+        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + recent + hidden + reminders.map { it.key } + aspects.keys + last, chs, channelIds)
         fun k(x: String) = m[x] ?: x
         if (m.isNotEmpty()) {
             favorites = favorites.mapTo(HashSet(), ::k)
@@ -606,6 +629,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             recent = recent.map(::k).distinct(); store.saveRecent(recent)
             hidden = hidden.mapTo(HashSet(), ::k); store.saveHidden(hidden)
             reminders = reminders.map { it.copy(key = k(it.key)) }; store.saveReminders(reminders)
+            aspects = aspects.mapKeys { k(it.key) }; store.saveAspects(aspects)
             m[last]?.let { store.lastChannel = it }
         }
         recordIds()
@@ -613,7 +637,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     /** Keeps the tvg-id and name of every saved key, so [carryOverKeys] can follow a token in the url path. */
     private fun recordIds() {
-        val saved = favorites + orders.values.flatten() + heights.keys + recent + hidden + reminders.map { it.key } + store.lastChannel
+        val saved = favorites + orders.values.flatten() + heights.keys + recent + hidden + reminders.map { it.key } + aspects.keys + store.lastChannel
         val present = channels.associateBy { it.key }
         val ids = channelIds.filterKeys { it in saved && it !in present } + // saved keys the playlist lacks right now
             saved.mapNotNull { k -> present[k]?.let { k to ChannelId(it.tvgId, it.name) } }
@@ -640,7 +664,11 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     /** Starts the phone-input page (Settings open on a TV); [remoteUrl] becomes the address in the QR code. */
     fun startRemote() {
         if (!isTv || remote != null) return
-        val r = RemoteInput(current = { store.playlistUrl to store.epgUrl }) { p, e ->
+        val r = RemoteInput(
+            current = { store.playlistUrl to store.epgUrl },
+            backup = { backupText() },
+            onRestore = { text -> scope.launch { if (remote != null) { overlay = Overlay.None; restoreBackup(text) } } },
+        ) { p, e ->
             scope.launch { // called on the server thread
                 if (remote == null) return@launch // Settings closed while the phone was sending
                 store.playlistUrl = p; store.epgUrl = e

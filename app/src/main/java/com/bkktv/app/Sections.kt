@@ -45,6 +45,7 @@ internal fun MoreDialog(s: TvState) {
         add(Triple(sleepText, TimerIcon) { s.overlay = Overlay.Sleep })
         if (audio) add(Triple(stringResource(R.string.audio), AudiotrackIcon) { s.overlay = Overlay.Audio })
         if (text) add(Triple(stringResource(R.string.subtitles), ClosedCaptionIcon) { s.overlay = Overlay.Subtitles })
+        if (s.current != null) add(Triple(stringResource(R.string.aspect), AspectIcon) { s.overlay = Overlay.Aspect })
         add(Triple(stringResource(R.string.stream_info), Icons.Filled.Info) { s.overlay = Overlay.StreamInfo })
     }
     Dialog(stringResource(R.string.more), Icons.Filled.MoreVert) {

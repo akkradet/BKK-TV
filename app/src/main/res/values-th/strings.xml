@@ -112,4 +112,20 @@
     <string name="about_text">BKK TV เล่นเพลย์ลิสต์ M3U ที่คุณใส่ แอปไม่มีช่องทีวีในตัว</string>
     <string name="about_device">อุปกรณ์: %1$s · Android %2$s</string>
     <string name="about_libs">ซอฟต์แวร์โอเพนซอร์สที่ใช้: AndroidX Media3 (ExoPlayer), Jetpack Compose, OkHttp, Coil, ZXing และ Material Icons ทั้งหมดใช้สัญญาอนุญาต Apache 2.0</string>
+    <string name="aspect">ขนาดภาพ</string>
+    <string name="aspect_fit">พอดีจอ (เห็นภาพครบ)</string>
+    <string name="aspect_zoom">เต็มจอ (ตัดขอบ)</string>
+    <string name="aspect_stretch">ยืดเต็มจอ</string>
+    <string name="aspect_hint">จำไว้สำหรับช่องนี้</string>
+    <string name="section_backup">สำรองข้อมูล</string>
+    <string name="backup_hint">บันทึกการตั้งค่าทั้งหมดเป็นไฟล์ (เพลย์ลิสต์ รายการโปรด ลำดับช่อง ที่ซ่อนไว้ การล็อก DNS) แล้วนำกลับมาใช้ในเครื่องนี้หรือเครื่องอื่น ในไฟล์มีลิงก์เพลย์ลิสต์ของคุณ อย่าส่งให้คนอื่น</string>
+    <string name="backup_save">บันทึกเป็นไฟล์</string>
+    <string name="backup_restore">กู้คืนจากไฟล์</string>
+    <string name="backup_saved">บันทึกแล้ว</string>
+    <string name="backup_error">ทำไม่สำเร็จ: %1$s</string>
+    <string name="backup_not_ours">ไฟล์นี้ไม่ใช่ไฟล์สำรองของ BKK TV</string>
+    <string name="backup_no_picker">เครื่องนี้ไม่มีหน้าเลือกไฟล์ ใช้หน้าเว็บบนมือถือแทน (ตั้งค่า > ใส่จากมือถือ)</string>
+    <string name="backup_phone">บนทีวี ดาวน์โหลดหรือกู้คืนไฟล์สำรองจากมือถือได้ด้วย: เปิด ตั้งค่า > ใส่จากมือถือ แล้วสแกน QR code</string>
+    <string name="preview_hint">OK = ดู · กด OK ค้าง = เมนู</string>
+    <string name="backup_phone_only">ทีวีเครื่องนี้ไม่มีหน้าเลือกไฟล์ ให้สำรองและกู้คืนผ่านมือถือแทน: เปิดหมวด ใส่จากมือถือ สแกน QR code แล้วกด ดาวน์โหลดไฟล์สำรอง หรือ กู้คืน ในหน้าเว็บ</string>
 </resources>

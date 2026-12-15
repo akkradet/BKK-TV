@@ -29,7 +29,7 @@ class Store(ctx: Context) {
     }
 
     private companion object {
-        val PROFILE_KEYS = setOf("playlist", "epg", "last", "fav", "heights", "ids", "recent", "hidden", "hidden_groups", "locked_groups", "reminders")
+        val PROFILE_KEYS = setOf("playlist", "epg", "last", "fav", "heights", "ids", "recent", "hidden", "hidden_groups", "locked_groups", "reminders", "aspect")
     }
 
     var playlistUrl: String
@@ -69,6 +69,23 @@ class Store(ctx: Context) {
     fun saveLockedGroups(s: Set<String>) = putLines("locked_groups", s)
     fun reminders(): List<Reminder> = parseReminders(lines("reminders"))
     fun saveReminders(l: List<Reminder>) = putLines("reminders", formatReminders(l))
+
+    /** Picture fit per channel key, one "mode<TAB>key" per line ([ASPECT_FIT], [ASPECT_ZOOM], [ASPECT_STRETCH]). */
+    fun aspects(): Map<String, Int> = lines("aspect").mapNotNull { l -> l.substringBefore('\t').toIntOrNull()?.let { l.substringAfter('\t') to it } }.toMap()
+    fun saveAspects(m: Map<String, Int>) = putLines("aspect", m.entries.map { "${it.value}\t${it.key}" })
+
+    /** Every preference, for a backup. */
+    fun exportAll(): Map<String, *> = p.all
+
+    /** Replaces every preference with [m] (a decoded backup). */
+    fun importAll(m: Map<String, Any>) {
+        val e = p.edit().clear()
+        for ((k, v) in m) when (v) {
+            is String -> e.putString(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v)
+            is Boolean -> e.putBoolean(k, v); is Float -> e.putFloat(k, v)
+        }
+        e.commit()
+    }
 
     fun order(category: String): List<String> = lines("order_$category")
     fun saveOrder(category: String, urls: List<String>) = putLines("order_$category", urls)

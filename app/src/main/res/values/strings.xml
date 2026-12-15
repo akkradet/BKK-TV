@@ -112,4 +112,20 @@
     <string name="about_text">BKK TV plays the M3U playlist you enter. It has no channels of its own.</string>
     <string name="about_device">Device: %1$s · Android %2$s</string>
     <string name="about_libs">Open-source software: AndroidX Media3 (ExoPlayer), Jetpack Compose, OkHttp, Coil, ZXing and Material Icons, all under the Apache License 2.0.</string>
+    <string name="aspect">Picture size</string>
+    <string name="aspect_fit">Fit (whole picture)</string>
+    <string name="aspect_zoom">Fill screen (crops the edges)</string>
+    <string name="aspect_stretch">Stretch</string>
+    <string name="aspect_hint">Remembered for this channel</string>
+    <string name="section_backup">Backup</string>
+    <string name="backup_hint">Save every setting to a file (playlists, favorites, channel order, hidden, locks, DNS) and load it on this or another device. The file holds your playlist URLs, so keep it private.</string>
+    <string name="backup_save">Save to a file</string>
+    <string name="backup_restore">Restore from a file</string>
+    <string name="backup_saved">Saved</string>
+    <string name="backup_error">Could not do it: %1$s</string>
+    <string name="backup_not_ours">That file is not a BKK TV backup</string>
+    <string name="backup_no_picker">This device has no file picker. Use the phone page instead (Settings > Phone input)</string>
+    <string name="backup_phone">On a TV you can also download or restore the backup from your phone: open Settings > Phone input and scan the QR code.</string>
+    <string name="preview_hint">OK to watch · hold OK for more</string>
+    <string name="backup_phone_only">This TV has no file picker. Back up and restore from your phone instead: open Phone input, scan the QR code, then use Download backup or Restore on the page.</string>
 </resources>
