@@ -2,6 +2,7 @@ package com.bkktv.app
 
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
@@ -9,6 +10,7 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -44,7 +46,8 @@ class RemoteInput(
 
     private fun serve(sock: Socket) = try {
         sock.soTimeout = 5000 // a client that stops sending cannot hold the server
-        val req = readRequest(BufferedInputStream(sock.getInputStream()))
+        // S6-2: nor can one that drips a byte every few seconds; the whole request must arrive in REMOTE_REQUEST_MS
+        val req = readRequest(BufferedInputStream(DeadlineInputStream(sock.getInputStream(), REMOTE_REQUEST_MS)))
         val res = if (req == null) Response(400, page("Bad request")) else {
             val (playlist, epg) = current()
             handleRemote(req.method, req.target, req.body, token, playlist, epg)
@@ -56,6 +59,7 @@ class RemoteInput(
         sock.getOutputStream().apply { write(head.toByteArray(Charsets.US_ASCII)); write(body); flush() }
         res.submitted?.let { (p, e) -> onSubmit(p, e) }
     } catch (_: IOException) {
+    } catch (_: RuntimeException) { // S6-1: one bad request must never end the server thread, let alone the app
     }
 }
 
@@ -63,6 +67,15 @@ class Request(val method: String, val target: String, val body: String)
 class Response(val status: Int, val html: String, val submitted: Pair<String, String>? = null)
 
 const val REMOTE_MAX_REQUEST = 32 * 1024
+const val REMOTE_REQUEST_MS = 10_000L
+
+/** S6-2: throws once [ms] have passed since it was opened; a socket's soTimeout bounds only each single read. */
+class DeadlineInputStream(input: InputStream, private val ms: Long) : FilterInputStream(input) {
+    private val end = System.nanoTime() + ms * 1_000_000
+    private fun check() { if (System.nanoTime() - end > 0) throw SocketTimeoutException("request took longer than $ms ms") }
+    override fun read(): Int { check(); return super.read() }
+    override fun read(b: ByteArray, off: Int, len: Int): Int { check(); return super.read(b, off, len) }
+}
 
 /** Reads one HTTP/1.x request; null when it is malformed or larger than [REMOTE_MAX_REQUEST]. */
 fun readRequest(input: InputStream): Request? {
@@ -80,7 +93,7 @@ fun readRequest(input: InputStream): Request? {
     if (parts.size != 3 || !parts[2].startsWith("HTTP/1.")) return null
     val length = lines.drop(1).firstOrNull { it.startsWith("content-length:", ignoreCase = true) }
         ?.substringAfter(':')?.trim()?.toIntOrNull() ?: 0
-    if (length < 0 || head.size() + length > REMOTE_MAX_REQUEST) return null
+    if (length < 0 || length > REMOTE_MAX_REQUEST - head.size()) return null // S6-1: never add, an Int sum can wrap negative
     val body = ByteArray(length)
     var n = 0
     while (n < length) { val r = input.read(body, n, length - n); if (r < 0) return null; n += r }

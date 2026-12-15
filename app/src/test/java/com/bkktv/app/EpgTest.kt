@@ -170,6 +170,38 @@ class EpgTest {
         assertEquals("A1", m.current(Channel(1, "x", "u", tvgId = "a"), now9)?.title)
         assertEquals("B1", m.current(Channel(2, "x", "u", tvgId = "b"), now9)?.title)
         assertEquals("C2", m.current(Channel(3, "x", "u", tvgId = "c"), now9)?.title)
-        assertEquals(3, m.programmeCount)
+        assertEquals(4, m.programmeCount) // both files are kept (each with its own ids), so the caps count all four
+    }
+
+    @Test fun gt_inside_an_attribute_does_not_end_the_tag() { // S6-5
+        val chunk = "x".repeat(60 * 1024) + ">"
+        val big = "<tv><programme channel=\"a\" title=\"" + chunk.repeat(3) + "\" start=\"20231114000000\"/></tv>"
+        try { xml(big); org.junit.Assert.fail("not refused") } catch (e: java.io.IOException) { assertTrue(e.message!!.contains("tag longer")) }
+    }
+
+    @Test fun long_comments_cdata_and_quoted_gt_are_fine() { // S6-5: no false positives
+        val doc = "<tv><!-- " + ("note > ".repeat(30_000)) + " -->" +
+            "<channel id=\"a\"><display-name>A &gt; B</display-name></channel>" +
+            "<programme channel=\"a\" start=\"20231114000000 +0000\" stop=\"20231116000000 +0000\" x=\"1 > 0\">" +
+            "<title><![CDATA[" + "y".repeat(200 * 1024) + "]]></title></programme><?pi " + "z".repeat(100 * 1024) + "?></tv>"
+        assertEquals(1, xml(doc).programmeCount)
+    }
+
+    @Test fun a_huge_comment_is_refused() {
+        val doc = "<tv><!-- " + "c".repeat(EPG_SPECIAL_MAX + 10) + " --></tv>"
+        try { xml(doc); org.junit.Assert.fail("not refused") } catch (e: java.io.IOException) { assertTrue(e.message!!.contains("comment longer")) }
+    }
+
+    @Test fun guard_skip_still_counts() {
+        val g = TagLengthGuard(("<a " + "b".repeat(100)).byteInputStream(), max = 50)
+        try { while (g.skip(10) > 0) {}; org.junit.Assert.fail("skip bypassed the guard") } catch (_: java.io.IOException) {}
+    }
+
+    @Test fun same_channel_id_in_two_files_stays_apart() { // Q6-1
+        val a = xml("<tv><channel id=\"1\"><display-name>Alpha</display-name></channel>" + p9("1", "From A") + "</tv>")
+        val b = xml("<tv><channel id=\"1\"><display-name>Bravo</display-name></channel>" + p9("1", "From B") + "</tv>")
+        val m = a + b
+        assertEquals("From A", m.current(Channel(1, "Alpha", "u"), now9)?.title)
+        assertEquals("From B", m.current(Channel(2, "Bravo", "u"), now9)?.title)
     }
 }

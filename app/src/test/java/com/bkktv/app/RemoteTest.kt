@@ -67,4 +67,17 @@ class RemoteTest {
     @Test fun form_parsing_drops_bad_escapes() {
         assertEquals(mapOf("a" to "1 2", "b" to ""), parseForm("a=1+2&b=&c=%zz"))
     }
+
+    @Test fun huge_content_length_cannot_wrap_the_size_check() { // S6-1
+        assertNull(readRequest("POST / HTTP/1.1\r\nContent-Length: 2147483647\r\n\r\n".byteInputStream()))
+        assertNull(readRequest("POST / HTTP/1.1\r\nContent-Length: 2147450000\r\n\r\nx".byteInputStream()))
+    }
+
+    @Test fun a_request_past_its_deadline_is_cut() { // S6-2
+        val s = DeadlineInputStream("GET / HTTP/1.1\r\n\r\n".byteInputStream(), 30)
+        s.read()
+        Thread.sleep(60)
+        try { s.read(); org.junit.Assert.fail("deadline not enforced") } catch (_: java.net.SocketTimeoutException) {}
+        assertEquals("GET", readRequest(DeadlineInputStream("GET / HTTP/1.1\r\n\r\n".byteInputStream(), 5000))!!.method)
+    }
 }

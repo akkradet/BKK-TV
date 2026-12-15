@@ -75,6 +75,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var failed by mutableStateOf(false) // gave up after an error: the Play/Pause button shows Play, as the error message says
     var tracks by mutableStateOf(Tracks.EMPTY)
     private var loadJob: Job? = null
+    private var epgJob: Job? = null
+    private var epgKey: Triple<List<String>, Set<String>, Set<String>>? = null // urls and filter sets the EPG loop uses
+    private var epgGen = 0 // bumped by reload(), so a startEpg() from before it cannot install a stale loop
     private var wasLive = false
     private var started = false // N2: no prepare/play while the activity is stopped
     private var digitJob: Job? = null
@@ -254,6 +257,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     fun reload() {
         loadJob?.cancel() // M5: the newest request wins
         refreshJob?.cancel()
+        epgJob?.cancel(); epgKey = null; epgGen++
         message = ctx.getString(R.string.loading)
         loadJob = scope.launch {
             val (url, fav, ord) = withContext(Dispatchers.IO) { // M6: first prefs read happens off the main thread
@@ -274,8 +278,19 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             launch { // cancelled with loadJob; checks often so a refresh due during deep sleep runs soon after waking
                 while (true) { delay(10 * 60_000L); if (playlistStale()) refreshPlaylist()?.join() }
             }
-            val epgUrls = store.epgUrl.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: playlist.epgUrls
             epg = null
+            startEpg(playlist)
+        }
+    }
+
+    /**
+     * Runs the EPG loop for [playlist], or keeps the running one when neither the EPG urls nor the channels it filters
+     * by have changed. Q6-10: a playlist refresh calls it too, so added channels get a guide.
+     */
+    private fun startEpg(playlist: Playlist) {
+        val urls = (store.epgUrl.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: playlist.epgUrls).take(EPG_MAX_URLS)
+        val gen = epgGen
+        scope.launch {
             // R4-2: keep only the playlist's channels, so the EPG caps count only guide data that can be shown.
             // R5-1: built on IO inside load {}, so a huge playlist neither blocks the main thread nor crashes on OOM
             val (ids, names) = load {
@@ -283,23 +298,33 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                     playlist.channels.mapNotNullTo(HashSet()) { it.tvgId?.lowercase() } to playlist.channels.mapTo(HashSet()) { it.name.trim().lowercase() }
                 }
             }.getOrNull() ?: return@launch
-            while (true) { // L2: the guide covers 36 h, so refresh it while the app stays open; a failed refresh keeps the old guide
-                var merged: Epg? = null // L3: every url (up to EPG_MAX_URLS) adds its channels; the caps cover them all
-                for (u in epgUrls.take(EPG_MAX_URLS)) {
-                    val progLeft = EPG_MAX_PROGRAMMES - (merged?.programmeCount ?: 0)
-                    val namesLeft = EPG_MAX_NAMES - (merged?.nameCount ?: 0)
-                    if (progLeft <= 0) break
-                    val now = System.currentTimeMillis()
-                    val e = load {
-                        fetch(u, EPG_MAX_BYTES, EPG_TIMEOUT_MS) {
-                            parseXmltv(it, now - 3 * 3600_000L, now + 36 * 3600_000L, progLeft, maxOf(namesLeft, 0), wantedIds = ids, wantedNames = names)
-                        }
-                    }.getOrNull() ?: continue
-                    merged = merged?.plus(e) ?: e
-                    epg = merged // show the first guide without waiting for the rest
-                }
-                delay(EPG_REFRESH_MS) // cancelled with loadJob on the next reload()
+            val key = Triple(urls, ids, names)
+            if (gen != epgGen || (key == epgKey && epgJob?.isActive == true)) return@launch
+            epgJob?.cancel()
+            epgKey = key
+            epgJob = scope.launch { epgLoop(urls, ids, names) }
+        }
+    }
+
+    private suspend fun epgLoop(urls: List<String>, ids: Set<String>, names: Set<String>) {
+        val last = HashMap<String, Epg>() // Q6-3: the last good guide per url, kept when that url fails a refresh
+        while (true) { // L2: the guide covers 36 h, so refresh it while the app stays open
+            var merged: Epg? = null // L3: every url adds its channels; the caps cover them all
+            for (u in urls) {
+                val progLeft = EPG_MAX_PROGRAMMES - (merged?.programmeCount ?: 0)
+                val namesLeft = EPG_MAX_NAMES - (merged?.nameCount ?: 0)
+                if (progLeft <= 0) break
+                val now = System.currentTimeMillis()
+                val e = load {
+                    fetch(u, EPG_MAX_BYTES, EPG_TIMEOUT_MS) {
+                        parseXmltv(it, now - 3 * 3600_000L, now + 36 * 3600_000L, progLeft, maxOf(namesLeft, 0), wantedIds = ids, wantedNames = names)
+                    }
+                }.getOrNull()?.also { last[u] = it } ?: last[u] ?: continue
+                merged = merged?.plus(e) ?: e
+                if (epg == null) epg = merged // first load: show the first guide without waiting for the rest
             }
+            if (merged != null) epg = merged // a refresh swaps in the complete guide at once
+            delay(EPG_REFRESH_MS)
         }
     }
 
@@ -364,6 +389,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             if (url != store.playlistUrl) return@launch // Settings changed it meanwhile; reload() owns that one
             playlistAt = SystemClock.elapsedRealtime()
             applyPlaylist(pl, remap = true)
+            startEpg(pl)
         }
         return refreshJob
     }

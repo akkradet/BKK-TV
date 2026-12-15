@@ -13,21 +13,27 @@ import javax.xml.parsers.SAXParserFactory
 
 data class Programme(val start: Long, val stop: Long, val title: String)
 
-class Epg(
-    private val programmes: Map<String, List<Programme>>,
-    private val idByName: Map<String, String>,
-) {
-    val programmeCount = programmes.values.sumOf { it.size }
-    val nameCount = idByName.size
+class Epg private constructor(private val parts: List<Part>) {
+    /** One XMLTV file: its channel ids mean nothing in another file, so a display-name resolves inside its own part. */
+    private class Part(val programmes: Map<String, List<Programme>>, val idByName: Map<String, String>)
 
-    /** Match by tvg-id first, then by channel display-name (case-insensitive). */
+    constructor(programmes: Map<String, List<Programme>>, idByName: Map<String, String>) : this(listOf(Part(programmes, idByName)))
+
+    val programmeCount = parts.sumOf { p -> p.programmes.values.sumOf { it.size } }
+    val nameCount = parts.sumOf { it.idByName.size }
+
+    /** Match by tvg-id first, then by channel display-name (case-insensitive); earlier files win. */
     fun current(ch: Channel, now: Long): Programme? {
-        val id = ch.tvgId?.lowercase()?.takeIf { it in programmes } ?: idByName[ch.name.trim().lowercase()] ?: return null
-        return programmes[id]?.firstOrNull { now >= it.start && now < it.stop }
+        val tvg = ch.tvgId?.lowercase()
+        val name = ch.name.trim().lowercase()
+        val list = tvg?.let { t -> parts.firstNotNullOfOrNull { it.programmes[t] } }
+            ?: parts.firstNotNullOfOrNull { p -> p.idByName[name]?.let { p.programmes[it] } }
+            ?: return null
+        return list.firstOrNull { now >= it.start && now < it.stop }
     }
 
-    /** L3: guides from several EPG urls; for a channel id or name both have, this (the earlier url) wins. */
-    operator fun plus(other: Epg) = Epg(other.programmes + programmes, other.idByName + idByName)
+    /** L3 / Q6-1: guides from several EPG urls, each keeping its own channel ids; the earlier url wins. */
+    operator fun plus(other: Epg) = Epg(parts + other.parts)
 }
 
 /** L3: how many EPG urls of one playlist are fetched and merged. */
@@ -63,23 +69,67 @@ const val EPG_TEXT_MAX = 128
 const val EPG_MAX_PROGRAMMES = 50_000
 const val EPG_MAX_NAMES = 10_000
 const val EPG_ID_MAX = 128 // R2-1: longer channel ids are skipped
-const val EPG_TAG_MAX = 64 * 1024 // R4-2: longest run from '<' to '>' (a tag with its attributes)
+const val EPG_TAG_MAX = 64 * 1024 // R4-2: longest tag with its attributes
+const val EPG_SPECIAL_MAX = 1024 * 1024 // longest comment or processing instruction (the parser may hold one whole)
 const val EPG_PENDING_MAX = 10_000 // R5-1: programmes held until a later <channel> may claim them by display-name
 
 /**
  * R4-2: refuses a tag longer than [max] bytes before the parser builds it, so one huge attribute cannot use up memory
- * (the byte cap alone allowed 150 MB). '<' and '>' are single bytes in UTF-8 and never occur inside a multi-byte
- * character; UTF-16 is already refused by [prologIsSafe].
+ * (the byte cap alone allowed 150 MB). S6-5: a tag ends only at a '>' outside quotes, since '>' is legal inside an
+ * attribute value; comments and processing instructions end at their own closing sequence and may be up to
+ * [maxSpecial] bytes; CDATA, like text, is streamed by the parser and is not limited here.
+ * The markup bytes are ASCII and never occur inside a multi-byte UTF-8 character; UTF-16 is refused by [prologIsSafe].
  */
-class TagLengthGuard(input: InputStream, private val max: Int = EPG_TAG_MAX) : FilterInputStream(input) {
-    private var inTag = false
+class TagLengthGuard(
+    input: InputStream,
+    private val max: Int = EPG_TAG_MAX,
+    private val maxSpecial: Int = EPG_SPECIAL_MAX,
+) : FilterInputStream(input) {
+    private enum class S { TEXT, OPEN, TAG, COMMENT, PI, CDATA }
+    private var state = S.TEXT
     private var len = 0
+    private var quote = 0
+    private var tail = 0 // the last three bytes, for "-->", "?>" and "]]>"
+    private val prefix = StringBuilder() // bytes after '<' until it is known what starts there
+
     private fun see(b: Int) {
-        when (b) {
-            '<'.code -> { inTag = true; len = 0 }
-            '>'.code -> inTag = false
-            else -> if (inTag && ++len > max) throw IOException("XMLTV tag longer than ${max / 1024} KB")
+        when (state) {
+            S.TEXT -> if (b == '<'.code) open()
+            S.OPEN -> {
+                prefix.append(b.toChar())
+                val p = prefix.toString()
+                when {
+                    p == "!--" -> enter(S.COMMENT)
+                    p == "![CDATA[" -> enter(S.CDATA)
+                    p == "?" -> enter(S.PI)
+                    "!--".startsWith(p) || "![CDATA[".startsWith(p) -> {}
+                    else -> { state = S.TAG; quote = 0; len = 0; for (c in p) tagByte(c.code) }
+                }
+            }
+            S.TAG -> tagByte(b)
+            S.COMMENT -> special(b, 0x2D2D3E, 0xFFFFFF, "comment") // -->
+            S.PI -> special(b, 0x3F3E, 0xFFFF, "processing instruction") // ?>
+            S.CDATA -> { tail = ((tail shl 8) or b) and 0xFFFFFF; if (tail == 0x5D5D3E) state = S.TEXT } // ]]>
         }
+    }
+
+    private fun open() { state = S.OPEN; prefix.setLength(0) }
+    private fun enter(s: S) { state = s; len = 0; tail = 0 }
+
+    private fun tagByte(b: Int) {
+        when {
+            quote != 0 -> if (b == quote) quote = 0
+            b == '"'.code || b == '\''.code -> quote = b
+            b == '>'.code -> { state = S.TEXT; return }
+            b == '<'.code -> { open(); return } // a declaration inside a DOCTYPE internal subset
+        }
+        if (++len > max) throw IOException("XMLTV tag longer than ${max / 1024} KB")
+    }
+
+    private fun special(b: Int, end: Int, mask: Int, what: String) {
+        tail = ((tail shl 8) or b) and 0xFFFFFF
+        if ((tail and mask) == end) { state = S.TEXT; return }
+        if (++len > maxSpecial) throw IOException("XMLTV $what longer than ${maxSpecial / 1024} KB")
     }
     override fun read(): Int = super.read().also { if (it >= 0) see(it) }
     override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { n -> for (i in off until off + n) see(b[i].toInt() and 0xff) }
