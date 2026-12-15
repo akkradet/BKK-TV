@@ -34,6 +34,20 @@ class Store(ctx: Context) {
         listOf(k, v.tvgId.orEmpty(), v.name).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
     }).apply()
 
+    /** Channel keys, newest first (the Recent tab). */
+    fun recent(): List<String> = lines("recent")
+    fun saveRecent(l: List<String>) = p.edit().putString("recent", l.joinToString("\n")).apply()
+    fun hidden(): Set<String> = lines("hidden").toSet()
+    fun saveHidden(s: Set<String>) = p.edit().putString("hidden", s.joinToString("\n")).apply()
+    fun hiddenGroups(): Set<String> = lines("hidden_groups").toSet()
+    fun saveHiddenGroups(s: Set<String>) = p.edit().putString("hidden_groups", s.joinToString("\n")).apply()
+    private fun lines(key: String) = p.getString(key, "").orEmpty().lines().filter { it.isNotEmpty() }
+
+    /** Open the app when the TV starts ([BootReceiver]). */
+    var autostart: Boolean
+        get() = p.getBoolean("autostart", false)
+        set(v) = p.edit().putBoolean("autostart", v).apply()
+
     fun order(category: String): List<String> = p.getString("order_$category", "").orEmpty().lines().filter { it.isNotEmpty() }
     fun saveOrder(category: String, urls: List<String>) = p.edit().putString("order_$category", urls.joinToString("\n")).apply()
 }

@@ -38,4 +38,21 @@
     <string name="previous_channel">Previous</string>
     <string name="phone_input">Scan with your phone to enter the URLs there</string>
     <string name="phone_input_unavailable">Connect the TV to Wi-Fi or Ethernet to enter the URLs from a phone</string>
+    <string name="guide">TV Guide</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Channel or program name</string>
+    <string name="no_results">Nothing found</string>
+    <string name="now_on">On now</string>
+    <string name="tab_recent">Recent</string>
+    <string name="no_recent">No channels watched yet</string>
+    <string name="move_channel">Move</string>
+    <string name="hide_channel">Hide channel</string>
+    <string name="hide_group">Hide group %1$s</string>
+    <string name="hidden_items">Hidden (%1$d)</string>
+    <string name="hidden_title">Hidden channels and groups</string>
+    <string name="hidden_empty">Nothing is hidden</string>
+    <string name="unhide_hint">Press OK to show it again</string>
+    <string name="group_label">Group: %1$s</string>
+    <string name="autostart">Open when the TV turns on</string>
+    <string name="autostart_permission">Allow \"Display over other apps\" for BKK TV, or Android may not let it open by itself</string>
 </resources>

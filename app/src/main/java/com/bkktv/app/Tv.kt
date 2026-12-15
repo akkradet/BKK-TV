@@ -3,6 +3,9 @@
 package com.bkktv.app
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
@@ -34,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo }
+enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden }
 
 class TvState(private val ctx: Context, val store: Store, private val scope: CoroutineScope) {
     val player: ExoPlayer = ExoPlayer.Builder(ctx).build().apply {
@@ -64,8 +67,12 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var previous by mutableStateOf<Channel?>(null) // the channel before [current], for the last-channel key
     var favorites by mutableStateOf(emptySet<String>()) // loaded off the main thread in reload()
     var orders by mutableStateOf(emptyMap<String, List<String>>())
-    var groups by mutableStateOf(emptyList<String>()) // group-title tabs after All and Favorites
-    var tab by mutableIntStateOf(0) // 0 = all, 1 = favorites, 2.. = groups[tab - 2]
+    var groups by mutableStateOf(emptyList<String>()) // group-title tabs after All, Favorites and Recent
+    var tab by mutableIntStateOf(TAB_ALL) // TAB_ALL, TAB_FAV, TAB_RECENT, then shownGroups()[tab - TAB_GROUPS]
+    var recent by mutableStateOf(emptyList<String>()) // channel keys, newest first
+    var hidden by mutableStateOf(emptySet<String>()) // channel keys left out of every list
+    var hiddenGroups by mutableStateOf(emptySet<String>())
+    var menuChannel by mutableStateOf<Channel?>(null) // the channel the long-press menu is for
     var moving by mutableStateOf<String?>(null) // channel key being reordered in the sidebar
     var digits by mutableStateOf("") // channel number being typed
     private var channelIds = emptyMap<String, ChannelId>() // tvg-id and name of each saved key, see carryOverKeys
@@ -101,12 +108,47 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         .diskCache { logoDiskCache(ctx) }
         .build()
 
-    private fun category(t: Int) = when (t) { 0 -> "all"; 1 -> "fav"; else -> "g:" + groups.getOrElse(t - 2) { "" } }
+    private fun category(t: Int) = when (t) {
+        TAB_ALL -> "all"; TAB_FAV -> "fav"; TAB_RECENT -> "recent"; else -> "g:" + shownGroups().getOrElse(t - TAB_GROUPS) { "" }
+    }
 
-    fun list(t: Int = tab) = orderedChannels(channels, favorites, orders[category(t)].orEmpty(), favoritesOnly = t == 1, group = if (t >= 2) groups.getOrNull(t - 2) else null)
+    /** Group tabs: the playlist's groups less the hidden ones. */
+    fun shownGroups() = groups.filter { it !in hiddenGroups }
 
-    /** One BACK press: clear a typed number, else leave move mode, else close the open overlay. */
-    fun back() { when { digits.isNotEmpty() -> cancelDigits(); moving != null -> moving = null; else -> overlay = Overlay.None } }
+    /** Every channel that is not hidden, in playlist order. */
+    fun visible() = visibleChannels(channels, hidden, hiddenGroups)
+
+    fun list(t: Int = tab): List<Channel> {
+        val v = visible()
+        return if (t == TAB_RECENT) recentChannels(v, recent)
+        else orderedChannels(v, favorites, orders[category(t)].orEmpty(), favoritesOnly = t == TAB_FAV, group = if (t >= TAB_GROUPS) shownGroups().getOrNull(t - TAB_GROUPS) else null)
+    }
+
+    /** One BACK press: clear a typed number, else leave move mode, else close the open overlay (a sub-screen goes back to its parent). */
+    fun back() {
+        when {
+            digits.isNotEmpty() -> cancelDigits()
+            moving != null -> moving = null
+            overlay == Overlay.ChannelMenu -> overlay = Overlay.Sidebar
+            overlay == Overlay.Hidden -> overlay = Overlay.Settings
+            else -> overlay = Overlay.None
+        }
+    }
+
+    fun hide(ch: Channel) { hidden = hidden + ch.key; store.saveHidden(hidden); recordIds() }
+    fun unhide(key: String) { hidden = hidden - key; store.saveHidden(hidden); recordIds() }
+    // group tab indices shift when a group is hidden or shown, so go back to All
+    fun hideGroup(g: String) { hiddenGroups = hiddenGroups + g; store.saveHiddenGroups(hiddenGroups); if (tab >= TAB_GROUPS) tab = TAB_ALL }
+    fun unhideGroup(g: String) { hiddenGroups = hiddenGroups - g; store.saveHiddenGroups(hiddenGroups); if (tab >= TAB_GROUPS) tab = TAB_ALL }
+
+    /** Android 10+ starts an activity from the boot broadcast only with "Display over other apps". */
+    fun needsOverlayPermission() = Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(ctx)
+
+    fun askOverlayPermission() {
+        if (!needsOverlayPermission()) return
+        val i = Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(i) } // many TVs have no such screen; the hint under the switch stays then
+    }
     fun canGoBack() = digits.isNotEmpty() || moving != null || overlay != Overlay.None
 
     /** Number keys: up to 4 digits; jumps 2 s after the last key, or at once on OK. */
@@ -162,7 +204,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         recordIds()
     }
 
-    fun zap(delta: Int) { zapTarget(list().ifEmpty { list(0) }, current?.key, delta)?.let(::play) }
+    // the Recent tab reorders on every zap, so up/down there walks the full list instead
+    fun zap(delta: Int) { zapTarget((if (tab == TAB_RECENT) list(TAB_ALL) else list()).ifEmpty { list(TAB_ALL) }, current?.key, delta)?.let { play(it) } }
 
     /** M3: driven by playWhenReady. M2: after an error the player is idle, so OK/Play retries. N3: ENDED restarts too. */
     fun togglePlay() {
@@ -194,6 +237,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         if (!keepPrevious) current?.let { if (it.key != ch.key) previous = it }
         retryJob?.cancel(); attempts = 0
         message = null
+        recent = pushRecent(recent, ch.key); store.saveRecent(recent)
         startPlayback(ch)
     }
 
@@ -274,6 +318,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             favorites = fav; orders = ord
             heights = withContext(Dispatchers.IO) { store.heights() }
             channelIds = withContext(Dispatchers.IO) { store.channelIds() }
+            val (rc, hd, hg) = withContext(Dispatchers.IO) { Triple(store.recent(), store.hidden(), store.hiddenGroups()) }
+            recent = rc; hidden = hd; hiddenGroups = hg
             if (url.isEmpty()) { message = ctx.getString(R.string.no_playlist); overlay = Overlay.Settings; return@launch }
             val pl = load { fetchPlaylist(url) }
             pl.onFailure { message = ctx.getString(R.string.load_error, it.message ?: it.javaClass.simpleName); return@launch }
@@ -349,7 +395,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         channels = playlist.channels
         groups = gs
         carryOverKeys(playlist.channels)
-        if (tab >= 2 + gs.size) tab = 0 // a reloaded playlist may have fewer groups
+        if (tab >= TAB_GROUPS + shownGroups().size) tab = TAB_ALL // a reloaded playlist may have fewer groups
         previous = previous?.let { sameChannel(playlist.channels, it) } // Q6-4: never one from an old playlist or url
         if (!remap) return
         val old = current ?: return
@@ -364,7 +410,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     /** Channel keys are urls, so a rotated token would drop favorites, custom order, badges and the last channel. */
     private fun carryOverKeys(chs: List<Channel>) {
         val last = store.lastChannel
-        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + last, chs, channelIds)
+        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + recent + hidden + last, chs, channelIds)
         fun k(x: String) = m[x] ?: x
         if (m.isNotEmpty()) {
             favorites = favorites.mapTo(HashSet(), ::k)
@@ -372,6 +418,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             orders = orders.mapValues { (c, l) -> l.map(::k).distinct().also { if (it != l) store.saveOrder(c, it) } }
             heights = heights.mapKeys { k(it.key) }
             store.saveHeights(heights)
+            recent = recent.map(::k).distinct(); store.saveRecent(recent)
+            hidden = hidden.mapTo(HashSet(), ::k); store.saveHidden(hidden)
             m[last]?.let { store.lastChannel = it }
         }
         recordIds()
@@ -379,7 +427,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     /** Keeps the tvg-id and name of every saved key, so [carryOverKeys] can follow a token in the url path. */
     private fun recordIds() {
-        val saved = favorites + orders.values.flatten() + heights.keys + store.lastChannel
+        val saved = favorites + orders.values.flatten() + heights.keys + recent + hidden + store.lastChannel
         val present = channels.associateBy { it.key }
         val ids = channelIds.filterKeys { it in saved && it !in present } + // saved keys the playlist lacks right now
             saved.mapNotNull { k -> present[k]?.let { k to ChannelId(it.tvgId, it.name) } }

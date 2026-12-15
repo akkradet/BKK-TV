@@ -38,4 +38,21 @@
     <string name="previous_channel">ช่องก่อนหน้า</string>
     <string name="phone_input">สแกนด้วยมือถือเพื่อใส่ URL จากมือถือ</string>
     <string name="phone_input_unavailable">ต่อทีวีกับ Wi-Fi หรือสาย LAN ก่อน จึงจะใส่ URL จากมือถือได้</string>
+    <string name="guide">ผังรายการ</string>
+    <string name="search">ค้นหา</string>
+    <string name="search_hint">ชื่อช่องหรือชื่อรายการ</string>
+    <string name="no_results">ไม่พบ</string>
+    <string name="now_on">กำลังฉาย</string>
+    <string name="tab_recent">ล่าสุด</string>
+    <string name="no_recent">ยังไม่มีช่องที่ดู</string>
+    <string name="move_channel">ย้ายตำแหน่ง</string>
+    <string name="hide_channel">ซ่อนช่องนี้</string>
+    <string name="hide_group">ซ่อนกลุ่ม %1$s</string>
+    <string name="hidden_items">ที่ซ่อนไว้ (%1$d)</string>
+    <string name="hidden_title">ช่องและกลุ่มที่ซ่อนไว้</string>
+    <string name="hidden_empty">ไม่มีอะไรซ่อนอยู่</string>
+    <string name="unhide_hint">กด OK เพื่อให้แสดงอีกครั้ง</string>
+    <string name="group_label">กลุ่ม: %1$s</string>
+    <string name="autostart">เปิดแอปเองเมื่อเปิดทีวี</string>
+    <string name="autostart_permission">อนุญาต \"แสดงทับแอปอื่น\" ให้ BKK TV ไม่อย่างนั้น Android อาจไม่ยอมให้แอปเปิดเอง</string>
 </resources>

@@ -217,4 +217,21 @@ class EpgTest {
         assertEquals("Now", epg.next(ch, at - 3600_000L)?.title) // in a gap before the first one
         assertNull(epg.next(ch, at + 3 * 3600_000L))
     }
+
+    @Test fun programme_search_finds_titles_not_yet_over() {
+        fun pr(ch: String, start: String, stop: String, t: String) =
+            """<programme channel="$ch" start="$start +0000" stop="$stop +0000"><title>$t</title></programme>"""
+        val epg = xml("<tv>" + pr("a", "20231114180000", "20231114190000", "Old News") + pr("a", "20231114200000", "20231114210000", "Evening News") +
+            pr("b", "20231114220000", "20231114230000", "Late news") + pr("b", "20231114210000", "20231114220000", "Film") + "</tv>")
+        val a = Channel(1, "A", "u", tvgId = "a"); val b = Channel(2, "B", "u", tvgId = "b")
+        val at = 1_699_993_800_000L // 2023-11-14 20:30 UTC
+        assertEquals(listOf("Evening News", "Late news"), epg.search("news", listOf(a, b), at).map { it.second.title })
+        assertEquals(emptyList<String>(), epg.search("n", listOf(a, b), at).map { it.second.title }) // one letter is too short
+        assertEquals(listOf("Old News", "Evening News"), epg.schedule(a).map { it.title })
+    }
+
+    @Test fun half_hour_floor() {
+        assertEquals(1_699_993_800_000L, floorHalfHour(1_699_993_800_000L + 29 * 60_000L))
+        assertEquals(1_699_993_800_000L, floorHalfHour(1_699_993_800_000L))
+    }
 }

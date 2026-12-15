@@ -124,3 +124,31 @@ fun migratedKeys(saved: Collection<String>, channels: List<Channel>, ids: Map<St
     }
     return out
 }
+
+const val TAB_ALL = 0
+const val TAB_FAV = 1
+const val TAB_RECENT = 2
+const val TAB_GROUPS = 3 // group-title tabs start here
+const val RECENT_MAX = 20
+
+/** Channels shown anywhere in the app: hidden channels and the channels of hidden groups are left out. */
+fun visibleChannels(channels: List<Channel>, hidden: Set<String>, hiddenGroups: Set<String>): List<Channel> =
+    if (hidden.isEmpty() && hiddenGroups.isEmpty()) channels
+    else channels.filter { it.key !in hidden && (it.group == null || it.group !in hiddenGroups) }
+
+/** [recent] keys, newest first, as channels; keys the playlist no longer has are skipped. */
+fun recentChannels(channels: List<Channel>, recent: List<String>): List<Channel> {
+    val byKey = channels.associateBy { it.key }
+    return recent.mapNotNull { byKey[it] }
+}
+
+/** [key] moved to the front of [recent], keeping at most [max]. */
+fun pushRecent(recent: List<String>, key: String, max: Int = RECENT_MAX): List<String> = (listOf(key) + recent.filter { it != key }).take(max)
+
+/** Channels whose name contains [query] (any case), or whose number is [query]. */
+fun searchChannels(channels: List<Channel>, query: String): List<Channel> {
+    val q = query.trim()
+    if (q.isEmpty()) return emptyList()
+    val n = q.toIntOrNull()
+    return channels.filter { (n != null && it.number == n) || it.name.contains(q, ignoreCase = true) }
+}

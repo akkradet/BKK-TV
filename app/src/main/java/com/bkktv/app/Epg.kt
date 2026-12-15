@@ -32,12 +32,27 @@ class Epg private constructor(private val parts: List<Part>) {
 
     fun current(ch: Channel, now: Long): Programme? = programmes(ch)?.firstOrNull { now >= it.start && now < it.stop }
 
+    /** The channel's programmes, sorted by start; empty when the guide has none for it. */
+    fun schedule(ch: Channel): List<Programme> = programmes(ch).orEmpty()
+
+    /** Programmes not yet over whose title contains [query] (2+ characters, any case), soonest first. */
+    fun search(query: String, channels: List<Channel>, now: Long, limit: Int = 40): List<Pair<Channel, Programme>> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val out = ArrayList<Pair<Channel, Programme>>()
+        for (ch in channels) for (p in schedule(ch)) if (p.stop > now && p.title.contains(q, ignoreCase = true)) out += ch to p
+        return out.sortedBy { it.second.start }.take(limit)
+    }
+
     /** The first programme that starts after [now]; the lists are sorted by start. */
     fun next(ch: Channel, now: Long): Programme? = programmes(ch)?.firstOrNull { it.start > now }
 
     /** L3 / Q6-1: guides from several EPG urls, each keeping its own channel ids; the earlier url wins. */
     operator fun plus(other: Epg) = Epg(parts + other.parts)
 }
+
+/** [t] rounded down to the half hour, for the guide's time ruler. */
+fun floorHalfHour(t: Long) = t - Math.floorMod(t, 1_800_000L)
 
 /** L3: how many EPG urls of one playlist are fetched and merged. */
 const val EPG_MAX_URLS = 5

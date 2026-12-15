@@ -177,4 +177,25 @@ class ChannelsTest {
         val same = mapOf("http://h/live.m3u8?tok=1" to ChannelId("b", "B"))
         assertEquals(mapOf("http://h/live.m3u8?tok=1" to "http://h/live.m3u8?ch=b"), migratedKeys(same.keys, now, same))
     }
+
+    @Test fun hidden_channels_and_groups_are_left_out() {
+        val g = listOf(Channel(1, "A", "u", group = "News", key = "a"), Channel(2, "B", "u", group = "Kids", key = "b"), Channel(3, "C", "u", key = "c"))
+        assertEquals(listOf("a", "c"), visibleChannels(g, emptySet(), setOf("Kids")).map { it.key })
+        assertEquals(listOf("b"), visibleChannels(g, setOf("a", "c"), emptySet()).map { it.key })
+        assertEquals(g, visibleChannels(g, emptySet(), emptySet()))
+    }
+
+    @Test fun recent_list_is_newest_first_unique_and_capped() {
+        var r = emptyList<String>()
+        for (k in listOf("a", "b", "a", "c")) r = pushRecent(r, k, max = 3)
+        assertEquals(listOf("c", "a", "b"), r)
+        assertEquals(listOf("d", "c", "a"), pushRecent(r, "d", max = 3))
+        assertEquals(listOf("c", "a"), keys(recentChannels(chs, listOf("c", "gone", "a"))))
+    }
+
+    @Test fun channel_search_by_name_or_number() {
+        assertEquals(listOf("b"), keys(searchChannels(chs, " b ")))
+        assertEquals(listOf("c"), keys(searchChannels(chs, "3")))
+        assertEquals(emptyList<String>(), keys(searchChannels(chs, "  ")))
+    }
 }
