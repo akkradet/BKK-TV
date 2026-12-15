@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -275,7 +277,7 @@ private val ClosedCaptionDisabledIcon = vectorIcon(
     "M6.83 4H19c1.1 0 2 .9 2 2v12c0 .05-.01.1-.02.16l-3.38-3.38C17.84 14.59 18 14.32 18 14v-1h-1.5v.5h-.17l-1.83-1.83V10.5h2V11H18v-1c0-.55-.45-1-1-1h-3c-.55 0-1 .45-1 1v.17L6.83 4zM19.78 22.61L17.17 20H5c-1.11 0-2-.9-2-2V6c0-.05.02-.1.02-.15L1.39 4.22l1.41-1.41 18.38 18.38-1.4 1.42zM11 13.83L10.17 13H9.5v.5h-2v-3h.17L6.4 9.22C6.16 9.41 6 9.68 6 10v4c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-.17z",
 )
 private val FolderIcon = vectorIcon("Folder", "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z")
-private val SkipPreviousIcon = vectorIcon("SkipPrevious", "M6 6h2v12H6zm3.5 6l8.5 6V6z")
+private val SkipPreviousIcon = vectorIcon("SkipPrevious", "M6 6h2v12H6zM9.5 12l8.5 6V6z") // absolute: Compose resolves the relative m after z from the wrong point
 private val SwapVertIcon = vectorIcon("SwapVert", "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z")
 private val StarBorderIcon = vectorIcon(
     "StarBorder",
@@ -332,7 +334,7 @@ private fun InfoBar(s: TvState) {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) { // 7 buttons do not fit a 960dp TV; focus scrolls the row
                 Focusable(s::togglePlay, Modifier.focusRequester(firstFocus)) {
                     if (s.paused) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
                 }
