@@ -268,4 +268,20 @@ class NetTest {
         assertEquals(false, sameHost("https://lic.other/key", "http://cdn.h/live.mpd"))
         assertEquals(false, sameHost("01234567:89abcdef", "http://cdn.h/live.mpd")) // an inline ClearKey pair, not a url
     }
+
+    @Test fun local_names_skip_doh() {
+        for (h in listOf("localhost", "127.0.0.1", "192.168.1.20", "nas", "tv.local", "[::1]", "fe80::1")) assertTrue(h, isLocalName(h))
+        for (h in listOf("cloudflare.com", "cdn.example.co.th", "1.example")) assertEquals(h, false, isLocalName(h))
+    }
+
+    @Test fun update_file_is_parsed_and_checked() {
+        val sha = "a".repeat(64)
+        val json = "{ \"versionCode\": 7, \"versionName\": \"1.2\", \"apk\": \"https://h/x.apk\", \"sha256\": \"" + sha.uppercase() +
+            "\", \"notes\": \"Line 1\\nnew \\\"menu\\\" \\u0e01\" }"
+        assertEquals(UpdateInfo(7, "1.2", "https://h/x.apk", sha, "Line 1\nnew \"menu\" \u0e01"), parseUpdateInfo(json))
+        assertEquals(null, parseUpdateInfo("{\"versionCode\":7,\"apk\":\"http://h/x.apk\",\"sha256\":\"$sha\"}")) // cleartext APK
+        assertEquals(null, parseUpdateInfo("{\"versionCode\":7,\"apk\":\"https://h/x.apk\",\"sha256\":\"abc\"}")) // no real checksum
+        assertEquals(null, parseUpdateInfo("{\"apk\":\"https://h/x.apk\",\"sha256\":\"$sha\"}"))
+        assertEquals("7", parseUpdateInfo("{\"versionCode\":7,\"apk\":\"https://h/x.apk\",\"sha256\":\"$sha\"}")!!.versionName)
+    }
 }

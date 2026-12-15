@@ -76,6 +76,11 @@ class Store(ctx: Context) {
     private fun lines(key: String) = p.getString(k(key), "").orEmpty().lines().filter { it.isNotEmpty() }
     private fun putLines(key: String, l: Collection<String>) = p.edit().putString(k(key), l.joinToString("\n")).apply()
 
+    /** [DNS_SYSTEM], [DNS_CLOUDFLARE] or [DNS_GOOGLE]; app-wide. */
+    var dnsMode: Int
+        get() = p.getInt("dns", DNS_SYSTEM)
+        set(v) = p.edit().putInt("dns", v).apply()
+
     /** Open the app when the TV starts ([BootReceiver]). */
     var autostart: Boolean
         get() = p.getBoolean("autostart", false)

@@ -90,4 +90,26 @@
     <string name="section_general">ทั่วไป</string>
     <string name="channels_hint">กด OK ค้างที่ช่องในรายการช่อง เพื่อย้าย ซ่อน หรือล็อก ช่องและหมวดที่ซ่อนไว้ดูได้ที่นี่</string>
     <string name="pin_hint">รหัส PIN ใช้ล็อกหมวดที่เลือก และล็อกหน้าตั้งค่านี้ได้ด้วย</string>
+    <string name="more">เพิ่มเติม</string>
+    <string name="section_network">เครือข่าย (DNS)</string>
+    <string name="section_update">อัปเดต</string>
+    <string name="section_about">เกี่ยวกับ</string>
+    <string name="dns_hint">DNS แปลงชื่อเซิร์ฟเวอร์เป็นที่อยู่ ถ้าใช้ DNS over HTTPS ผู้ให้บริการอินเทอร์เน็ตจะไม่เห็นชื่อที่แอปค้นหา และผ่านการบล็อกด้วย DNS ได้ ใช้กับเพลย์ลิสต์ ผังรายการ โลโก้ และสตรีม</string>
+    <string name="dns_system">ค่าของระบบ</string>
+    <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>
+    <string name="dns_google">Google 8.8.8.8 (DNS over HTTPS)</string>
+    <string name="dns_note">ถ้าเปลี่ยนแล้วช่องโหลดไม่ขึ้นในเครือข่ายนี้ ให้กลับไปใช้ค่าของระบบ ที่อยู่ในเครือข่ายบ้านใช้ DNS ของระบบเสมอ</string>
+    <string name="version_current">เวอร์ชัน %1$s (%2$d)</string>
+    <string name="update_check">ตรวจสอบอัปเดต</string>
+    <string name="update_checking">กำลังตรวจสอบ…</string>
+    <string name="update_none">เป็นเวอร์ชันล่าสุดแล้ว</string>
+    <string name="update_available">มีเวอร์ชันใหม่ %1$s</string>
+    <string name="update_install">ดาวน์โหลดและติดตั้ง</string>
+    <string name="update_downloading">กำลังดาวน์โหลด…</string>
+    <string name="update_error">อัปเดตไม่ได้: %1$s</string>
+    <string name="update_bad_file">ไฟล์ที่ดาวน์โหลดไม่ตรงกับค่าตรวจสอบ ลบทิ้งแล้ว ลองใหม่ภายหลัง</string>
+    <string name="update_allow">อนุญาตให้ BKK TV ติดตั้งแอปในหน้าที่เปิดขึ้น แล้วกด ดาวน์โหลดและติดตั้ง อีกครั้ง</string>
+    <string name="about_text">BKK TV เล่นเพลย์ลิสต์ M3U ที่คุณใส่ แอปไม่มีช่องทีวีในตัว</string>
+    <string name="about_device">อุปกรณ์: %1$s · Android %2$s</string>
+    <string name="about_libs">ซอฟต์แวร์โอเพนซอร์สที่ใช้: AndroidX Media3 (ExoPlayer), Jetpack Compose, OkHttp, Coil, ZXing และ Material Icons ทั้งหมดใช้สัญญาอนุญาต Apache 2.0</string>
 </resources>

@@ -19,7 +19,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManagerProvider
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
@@ -38,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder }
+enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder, More }
 
 enum class PinMode { Verify, New, Confirm }
 
@@ -77,6 +78,36 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var hiddenGroups by mutableStateOf(emptySet<String>())
     var menuChannel by mutableStateOf<Channel?>(null) // the channel the long-press menu is for
     var settingsSection by mutableIntStateOf(0) // the Settings section last open, kept across its sub-screens
+    var dnsMode by mutableIntStateOf(store.dnsMode.also { AppDns.mode = it })
+
+    /** versionName and versionCode of the installed app. */
+    fun appVersion(): Pair<String, Long> {
+        val i = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+        @Suppress("DEPRECATION") val code = if (Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+        return i.versionName.orEmpty() to code
+    }
+
+    fun updateFile() = java.io.File(java.io.File(ctx.cacheDir, "update"), "bkktv-update.apk")
+
+    /** Hands [apk] to the system installer; false (and the permission screen opened) when installs are not allowed yet. */
+    fun installApk(apk: java.io.File): Boolean {
+        if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+            val i = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
+            runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return false
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", apk)
+        ctx.startActivity(
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return true
+    }
+
+    fun setDns(mode: Int) {
+        dnsMode = mode; store.dnsMode = mode; AppDns.mode = mode
+        scope.launch(Dispatchers.IO) { dropConnections() }
+    }
     var profiles by mutableStateOf(listOf(Profile(0, ""))) // saved playlists
     var lockedGroups by mutableStateOf(emptySet<String>()) // groups that need the PIN
     var unlocked by mutableStateOf(false) // the PIN was given since the app was last in the foreground
@@ -431,8 +462,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         // S6-8: url|Header= values are meant for the stream host; another license host gets only User-Agent and Referer
         val licenseHeaders = if (sameHost(ch.licenseKey.orEmpty(), ch.url)) headers
             else listOfNotNull(ch.referrer?.let { "Referer" to it }).toMap() + ("User-Agent" to ua)
-        val http = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(false) // S-4: no https -> http downgrade
+        // netClient: AppDns, and no cross-protocol redirects (S-4: no https -> http downgrade)
+        val http = OkHttpDataSource.Factory(netClient)
             .setUserAgent(ua)
             .setDefaultRequestProperties(extra)
         val factory = DefaultMediaSourceFactory(http) // S-5: http(s) only, no file/content/asset data sources
@@ -447,6 +478,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                         .build(LocalMediaDrmCallback(json.toByteArray()))
                 }
             } else if (isUrl(key)) {
+                factory.setDrmSessionManagerProvider(DefaultDrmSessionManagerProvider().apply { setDrmHttpDataSourceFactory(http) }) // license over the same DNS
                 item.setDrmConfiguration(
                     MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID).setLicenseUri(key.trim()).setLicenseRequestHeaders(licenseHeaders).build(),
                 )

@@ -90,4 +90,26 @@
     <string name="section_general">General</string>
     <string name="channels_hint">Hold OK on a channel in the channel list to move, hide or lock it. Hidden channels and groups are listed here.</string>
     <string name="pin_hint">A PIN locks the groups you choose, and can lock this Settings screen too.</string>
+    <string name="more">More</string>
+    <string name="section_network">Network (DNS)</string>
+    <string name="section_update">Updates</string>
+    <string name="section_about">About</string>
+    <string name="dns_hint">DNS turns server names into addresses. DNS over HTTPS keeps the names you look up from your internet provider and gets past DNS-based blocking. It applies to playlists, guides, logos and streams.</string>
+    <string name="dns_system">System default</string>
+    <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>
+    <string name="dns_google">Google 8.8.8.8 (DNS over HTTPS)</string>
+    <string name="dns_note">If channels stop loading on this network, switch back to System default. Addresses on your own network always use the system resolver.</string>
+    <string name="version_current">Version %1$s (%2$d)</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_none">You have the latest version</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_install">Download and install</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_error">Could not update: %1$s</string>
+    <string name="update_bad_file">The download did not match its checksum and was deleted. Try again later.</string>
+    <string name="update_allow">Allow BKK TV to install apps on the screen that opened, then press Download and install again</string>
+    <string name="about_text">BKK TV plays the M3U playlist you enter. It has no channels of its own.</string>
+    <string name="about_device">Device: %1$s · Android %2$s</string>
+    <string name="about_libs">Open-source software: AndroidX Media3 (ExoPlayer), Jetpack Compose, OkHttp, Coil, ZXing and Material Icons, all under the Apache License 2.0.</string>
 </resources>

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -229,6 +231,7 @@ fun TvApp(s: TvState) {
             Overlay.Sleep -> SleepDialog(s)
             Overlay.Playlists -> PlaylistsDialog(s)
             Overlay.Reminder -> ReminderDialog(s)
+            Overlay.More -> MoreDialog(s)
             Overlay.None -> {}
         }
         // drawn after the overlay so the sidebar cannot hide it; not over Settings or the centred dialogs
@@ -326,8 +329,8 @@ internal fun IconText(
 internal fun vectorIcon(name: String, path: String) =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
 private val PauseIcon = vectorIcon("Pause", "M6 19h4V5H6v14zm8-14v14h4V5h-4z")
-private val AudiotrackIcon = vectorIcon("Audiotrack", "M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z")
-private val ClosedCaptionIcon = vectorIcon(
+internal val AudiotrackIcon = vectorIcon("Audiotrack", "M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z")
+internal val ClosedCaptionIcon = vectorIcon(
     "ClosedCaption",
     "M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z",
 )
@@ -336,7 +339,7 @@ private val ClosedCaptionDisabledIcon = vectorIcon(
     "M6.83 4H19c1.1 0 2 .9 2 2v12c0 .05-.01.1-.02.16l-3.38-3.38C17.84 14.59 18 14.32 18 14v-1h-1.5v.5h-.17l-1.83-1.83V10.5h2V11H18v-1c0-.55-.45-1-1-1h-3c-.55 0-1 .45-1 1v.17L6.83 4zM19.78 22.61L17.17 20H5c-1.11 0-2-.9-2-2V6c0-.05.02-.1.02-.15L1.39 4.22l1.41-1.41 18.38 18.38-1.4 1.42zM11 13.83L10.17 13H9.5v.5h-2v-3h.17L6.4 9.22C6.16 9.41 6 9.68 6 10v4c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-.17z",
 )
 internal val FolderIcon = vectorIcon("Folder", "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z")
-private val SkipPreviousIcon = vectorIcon("SkipPrevious", "M6 6h2v12H6zM9.5 12l8.5 6V6z") // absolute: Compose resolves the relative m after z from the wrong point
+internal val SkipPreviousIcon = vectorIcon("SkipPrevious", "M6 6h2v12H6zM9.5 12l8.5 6V6z") // absolute: Compose resolves the relative m after z from the wrong point
 internal val SwapVertIcon = vectorIcon("SwapVert", "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z")
 internal val StarBorderIcon = vectorIcon(
     "StarBorder",
@@ -382,6 +385,7 @@ private fun InfoBar(s: TvState) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("${ch?.number ?: ""}  ${ch?.name ?: ""}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         QualityBadge(ch?.let(s::quality))
+                        if (s.sleepAt > 0) IconText(stringResource(R.string.sleep_left, ((s.sleepAt - now) / 60_000 + 1).toInt()), TimerIcon, Color.White.copy(alpha = 0.8f), 14.sp, iconSize = 16.dp)
                     }
                     Text(prog?.title ?: stringResource(R.string.no_program), color = Color(0xFFCCE9FF), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (prog != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -398,24 +402,19 @@ private fun InfoBar(s: TvState) {
                     )
                 }
             }
-            Row(Modifier.bleedX(GLOW).horizontalScroll(rememberScrollState()).padding(horizontal = GLOW), horizontalArrangement = Arrangement.spacedBy(12.dp)) { // 7 buttons do not fit a 960dp TV; focus scrolls the row
+            // Six buttons for what is used while watching; previous channel, sleep timer, audio, subtitles and stream info
+            // are under More. The row still scrolls if a narrow screen cannot fit them.
+            Row(Modifier.bleedX(GLOW).horizontalScroll(rememberScrollState()).padding(horizontal = GLOW), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Focusable(s::togglePlay, Modifier.focusRequester(firstFocus)) {
                     if (s.paused || s.failed) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
                 }
-                if (s.previous != null) Focusable({ s.playPrevious() }) { Label(stringResource(R.string.previous_channel), SkipPreviousIcon) }
                 Focusable({ s.overlay = Overlay.Guide }) { Label(stringResource(R.string.guide), Icons.Filled.DateRange) }
                 Focusable({ s.overlay = Overlay.Search }) { Label(stringResource(R.string.search), Icons.Filled.Search) }
-                Focusable({ s.overlay = Overlay.Sleep }) {
-                    val left = ((s.sleepAt - now) / 60_000 + 1).toInt()
-                    Label(if (s.sleepAt > 0) stringResource(R.string.sleep_left, left) else stringResource(R.string.sleep_timer), TimerIcon)
-                }
-                Focusable({ s.overlay = Overlay.Audio }) { Label(stringResource(R.string.audio), AudiotrackIcon) }
-                Focusable({ s.overlay = Overlay.Subtitles }) { Label(stringResource(R.string.subtitles), ClosedCaptionIcon) }
-                Focusable({ s.overlay = Overlay.StreamInfo }) { Label(stringResource(R.string.stream_info), Icons.Filled.Info) }
                 Focusable({ ch?.let(s::toggleFavorite) }) {
                     val fav = ch != null && ch.key in s.favorites
                     Label(stringResource(if (fav) R.string.unfavorite else R.string.favorite), if (fav) Icons.Filled.Star else StarBorderIcon)
                 }
+                Focusable({ s.overlay = Overlay.More }) { Label(stringResource(R.string.more), Icons.Filled.MoreVert) }
                 Focusable({ s.openSettings() }) { Label(stringResource(R.string.settings), Icons.Filled.Settings) }
             }
         }
@@ -500,6 +499,9 @@ private const val SEC_PHONE = 1
 private const val SEC_CHANNELS = 2
 private const val SEC_PIN = 3
 private const val SEC_GENERAL = 4
+private const val SEC_NETWORK = 5
+private const val SEC_UPDATE = 6
+private const val SEC_ABOUT = 7
 
 private val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves after z made absolute
     "PhoneAndroid",
@@ -523,7 +525,10 @@ private fun SettingsScreen(s: TvState) {
         if (s.isTv) SEC_PHONE to (R.string.section_phone to PhoneIcon) else null,
         SEC_CHANNELS to (R.string.section_channels to VisibilityOffIcon),
         SEC_PIN to (R.string.section_pin to Icons.Filled.Lock),
+        SEC_NETWORK to (R.string.section_network to WifiIcon),
         SEC_GENERAL to (R.string.section_general to Icons.Filled.Settings),
+        SEC_UPDATE to (R.string.section_update to Icons.Filled.Refresh),
+        SEC_ABOUT to (R.string.section_about to Icons.Filled.Info),
     )
     val sec = s.settingsSection.takeIf { c -> sections.any { it.first == c } } ?: SEC_PLAYLIST
     val reqs = remember { sections.associate { it.first to FocusRequester() } }
@@ -547,7 +552,11 @@ private fun SettingsScreen(s: TvState) {
             var inPlaylist by remember { mutableStateOf(false) } // a text field keeps LEFT for its cursor
             var inEpg by remember { mutableStateOf(false) }
             Column(
-                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
+                Modifier.weight(1f).fillMaxHeight()
+                    // UP/DOWN past the first or last option stays put, instead of jumping to some section in the list
+                    .focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) cancelFocusChange() } }
+                    .focusGroup()
+                    .verticalScroll(rememberScrollState())
                     // LEFT goes back to this section in the list, not to whichever entry lines up with the focused option
                     .onPreviewKeyEvent { e -> e.down(Key.DirectionLeft) && !inPlaylist && !inEpg && runCatching { reqs.getValue(sec).requestFocus() }.isSuccess },
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -584,6 +593,9 @@ private fun SettingsScreen(s: TvState) {
                             Focusable({ s.removePin() }) { Label(stringResource(R.string.pin_remove)) }
                         }
                     }
+                    SEC_NETWORK -> NetworkSection(s)
+                    SEC_UPDATE -> UpdateSection(s)
+                    SEC_ABOUT -> AboutSection(s)
                     SEC_GENERAL -> {
                         var auto by remember { mutableStateOf(s.store.autostart) }
                         Focusable({ auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }) {

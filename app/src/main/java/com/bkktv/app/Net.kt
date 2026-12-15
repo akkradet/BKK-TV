@@ -2,7 +2,6 @@ package com.bkktv.app
 
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelChildren
@@ -15,12 +14,16 @@ import java.io.BufferedInputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.dnsoverhttps.DnsOverHttps
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import okio.ForwardingSource
@@ -98,32 +101,78 @@ fun openBody(raw: InputStream, maxBytes: Long): InputStream {
     return CappedInputStream(if (gz) GZIPInputStream(b) else b, maxBytes)
 }
 
+const val DNS_SYSTEM = 0
+const val DNS_CLOUDFLARE = 1
+const val DNS_GOOGLE = 2
+
+/**
+ * The resolver for every request the app makes (playlist, EPG, logos, streams, updates): the system one, or DNS over
+ * HTTPS, which keeps the names out of the internet provider's sight and gets past DNS-based blocking. IP addresses
+ * and LAN names (no dot, .local, localhost) always use the system resolver.
+ */
+object AppDns : Dns {
+    @Volatile var mode = DNS_SYSTEM
+
+    private val bootstrapClient by lazy { OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build() }
+    private fun doh(url: String, vararg ips: String) = DnsOverHttps.Builder().client(bootstrapClient).url(url.toHttpUrl())
+        .bootstrapDnsHosts(ips.map { InetAddress.getByName(it) }) // IP literals: no lookup happens here
+        .includeIPv6(false) // many TV boxes have no IPv6 route; an AAAA answer first would stall the connect
+        .build()
+    private val cloudflare by lazy { doh("https://cloudflare-dns.com/dns-query", "1.1.1.1", "1.0.0.1") }
+    private val google by lazy { doh("https://dns.google/dns-query", "8.8.8.8", "8.8.4.4") }
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val local = isLocalName(hostname)
+        return when {
+            local || mode == DNS_SYSTEM -> Dns.SYSTEM.lookup(hostname)
+            mode == DNS_GOOGLE -> google.lookup(hostname)
+            else -> cloudflare.lookup(hostname)
+        }
+    }
+}
+
+/** IP literals and names that only the LAN or the device can resolve. */
+fun isLocalName(host: String): Boolean {
+    val h = host.trim().lowercase().removePrefix("[").removeSuffix("]")
+    return h == "localhost" || '.' !in h || h.endsWith(".local") || ':' in h || Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(h)
+}
+
+/** Shared client: no cross-protocol redirects (S-4 / R2-5), [AppDns], one connection pool for everything. */
+val netClient: OkHttpClient by lazy {
+    OkHttpClient.Builder().dns(AppDns).followSslRedirects(false)
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+}
+
+/** After a DNS change, so open connections made with the old resolver are not reused. */
+fun dropConnections() { netClient.connectionPool.evictAll(); logoClient.connectionPool.evictAll() }
+
 /**
  * GETs an http(s) URL (S-5) and parses the body on IO with a byte cap and a total deadline (S-1).
- * On timeout the connection is disconnected, which unblocks a read stuck on a slow-drip server.
+ * On timeout or cancel the call is cancelled, which unblocks a read stuck on a slow-drip server.
  */
 suspend fun <T> fetch(url: String, maxBytes: Long, timeoutMs: Long, parse: (InputStream) -> T): T {
     if (!isUrl(url)) throw IOException("Only http/https URLs are supported")
-    val c = withContext(Dispatchers.IO) { URL(url.trim()).openConnection() as HttpURLConnection }
+    val req = try { Request.Builder().url(url.trim()).header("User-Agent", USER_AGENT).build() } catch (e: IllegalArgumentException) { throw IOException("Bad URL") }
+    val call = netClient.newCall(req)
     val t0 = System.nanoTime()
     try {
         return withTimeout(timeoutMs) {
-            launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { c.disconnect() } }
+            launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
             withContext(Dispatchers.IO) {
-                c.connectTimeout = 15_000; c.readTimeout = 30_000
-                c.setRequestProperty("User-Agent", USER_AGENT)
-                if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-                if (isDowngrade(url, c.url)) throw IOException("Redirect from https to http refused") // R2-5
-                openBody(c.inputStream, maxBytes).use(parse)
+                call.execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("HTTP ${r.code}") // also a redirect that changes protocol
+                    if (isDowngrade(url, r.request.url.toUrl())) throw IOException("Redirect from https to http refused") // R2-5
+                    openBody(r.body!!.byteStream(), maxBytes).use(parse)
+                }
             }.also { coroutineContext.cancelChildren() }
         }
     } catch (e: TimeoutCancellationException) {
         throw FetchTimeoutException(timeoutMs)
-    } catch (e: IOException) { // the watchdog's disconnect surfaces as a socket error
+    } catch (e: IOException) { // the watchdog's cancel surfaces as "Canceled"
         currentCoroutineContext().ensureActive() // R4-1: a cancelled caller gets CancellationException, never "Socket closed"
         throw if ((System.nanoTime() - t0) / 1_000_000 >= timeoutMs) FetchTimeoutException(timeoutMs) else e
     } finally {
-        withContext(NonCancellable + Dispatchers.IO) { c.disconnect() } // never on the main thread
+        call.cancel()
     }
 }
 
@@ -143,6 +192,7 @@ const val LOGO_MAX_REDIRECTS = 5
  * is refused before the cleartext request is sent; the final-URL check stays as a second guard.
  */
 fun logoHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    .dns(AppDns)
     .callTimeout(15, TimeUnit.SECONDS)
     .followRedirects(false)
     .addInterceptor { chain ->
