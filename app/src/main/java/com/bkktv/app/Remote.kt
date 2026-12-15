@@ -27,12 +27,14 @@ class RemoteInput(
 ) {
     private val token = newToken()
     @Volatile private var server: ServerSocket? = null
+    @Volatile private var host = "" // "<lan ip>:<port>", the only Host header accepted (S6-9)
 
     /** Starts listening and returns the address to open on the phone, or null when the TV has no LAN address. */
     fun start(): String? {
         val addr = lanAddress() ?: return null
         val ss = try { ServerSocket(0, 4, addr) } catch (_: IOException) { return null }
         server = ss
+        host = "${addr.hostAddress}:${ss.localPort}"
         thread(name = "bkktv-remote", isDaemon = true) {
             while (!ss.isClosed) {
                 val sock = try { ss.accept() } catch (_: IOException) { break } // close() unblocks accept()
@@ -50,12 +52,13 @@ class RemoteInput(
         val req = readRequest(BufferedInputStream(DeadlineInputStream(sock.getInputStream(), REMOTE_REQUEST_MS)))
         val res = if (req == null) Response(400, page("Bad request")) else {
             val (playlist, epg) = current()
-            handleRemote(req.method, req.target, req.body, token, playlist, epg)
+            handleRemote(req.method, req.target, req.body, token, playlist, epg, req.headers, host)
         }
         val body = res.html.toByteArray(Charsets.UTF_8)
         val head = "HTTP/1.1 ${res.status} ${if (res.status == 200) "OK" else "Error"}\r\n" +
             "Content-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\n" +
-            "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n"
+            "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n" +
+            "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'\r\nConnection: close\r\n\r\n"
         sock.getOutputStream().apply { write(head.toByteArray(Charsets.US_ASCII)); write(body); flush() }
         res.submitted?.let { (p, e) -> onSubmit(p, e) }
     } catch (_: IOException) {
@@ -63,7 +66,7 @@ class RemoteInput(
     }
 }
 
-class Request(val method: String, val target: String, val body: String)
+class Request(val method: String, val target: String, val body: String, val headers: Map<String, String> = emptyMap())
 class Response(val status: Int, val html: String, val submitted: Pair<String, String>? = null)
 
 const val REMOTE_MAX_REQUEST = 32 * 1024
@@ -97,7 +100,8 @@ fun readRequest(input: InputStream): Request? {
     val body = ByteArray(length)
     var n = 0
     while (n < length) { val r = input.read(body, n, length - n); if (r < 0) return null; n += r }
-    return Request(parts[0], parts[1], String(body, Charsets.UTF_8))
+    val headers = lines.drop(1).filter { ':' in it }.associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
+    return Request(parts[0], parts[1], String(body, Charsets.UTF_8), headers)
 }
 
 /** application/x-www-form-urlencoded (also a query string) to a map; malformed escapes drop the field. */
@@ -109,27 +113,59 @@ private fun sameToken(a: String?, b: String) = a != null && MessageDigest.isEqua
 
 private fun isHttpUrl(u: String) = (u.startsWith("http://", true) || u.startsWith("https://", true)) && u.substringAfter("//").isNotEmpty() && u.none { it.isWhitespace() }
 
-/** The page logic, free of sockets so it is unit tested. GET shows the form, POST saves both URLs. */
-fun handleRemote(method: String, target: String, body: String, token: String, playlist: String, epg: String): Response {
+/** "scheme://host/…": enough to recognise a saved URL without showing its credentials (S6-3). */
+fun maskUrl(u: String): String {
+    if (u.isBlank()) return ""
+    val scheme = u.substringBefore("://", "")
+    if (scheme.isEmpty()) return "…"
+    val rest = u.substringAfter("://")
+    val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+    return "$scheme://${authority.substringAfterLast('@')}" + if (rest != authority) "/…" else ""
+}
+
+/**
+ * The page logic, free of sockets so it is unit tested. GET shows the form, POST saves both URLs.
+ * S6-3: the saved URLs are never sent to the phone; an empty field keeps the saved one.
+ * S6-4: a cleartext URL that looks like it carries credentials is sent back once with a warning to confirm.
+ * S6-9: with [expectedHost], the Host header must be it and a POST's Origin, when sent, must be this page,
+ * which stops DNS rebinding and cross-site posts even if a token leaked.
+ */
+fun handleRemote(
+    method: String, target: String, body: String, token: String, playlist: String, epg: String,
+    headers: Map<String, String> = emptyMap(), expectedHost: String? = null,
+): Response {
+    if (expectedHost != null) {
+        if (headers["host"] != expectedHost) return Response(403, page("Forbidden"))
+        val origin = headers["origin"]
+        if (method == "POST" && origin != null && origin != "http://$expectedHost") return Response(403, page("Forbidden"))
+    }
     val path = target.substringBefore('?')
     if (path != "/") return Response(404, page("Not found"))
     return when (method) {
-        "GET" -> if (sameToken(parseForm(target.substringAfter('?', ""))["t"], token)) Response(200, form(token, playlist, epg, null))
+        "GET" -> if (sameToken(parseForm(target.substringAfter('?', ""))["t"], token)) Response(200, form(token, "", "", playlist, epg, null, false))
         else Response(403, page("Scan the QR code on the TV again."))
         "POST" -> {
             val f = parseForm(body)
             if (!sameToken(f["t"], token)) return Response(403, page("Scan the QR code on the TV again."))
-            val p = f["playlist"].orEmpty().trim()
-            val e = f["epg"].orEmpty().trim()
+            val pIn = f["playlist"].orEmpty().trim()
+            val eIn = f["epg"].orEmpty().trim()
+            val p = pIn.ifEmpty { playlist }
+            val e = eIn.ifEmpty { epg }
+            fun again(error: String, confirm: Boolean = false) = Response(200, form(token, pIn, eIn, playlist, epg, error, confirm))
             when {
-                !isHttpUrl(p) -> Response(200, form(token, p, e, "Playlist URL must start with http:// or https://"))
-                e.isNotEmpty() && !isHttpUrl(e) -> Response(200, form(token, p, e, "EPG URL must start with http:// or https://"))
+                !isHttpUrl(p) -> again("Playlist URL must start with http:// or https://")
+                e.isNotEmpty() && !isHttpUrl(e) -> again("EPG URL must start with http:// or https://")
+                (exposesCredentials(pIn) || exposesCredentials(eIn)) && f["confirm"] != "1" -> again(CREDENTIALS_WARNING, confirm = true)
                 else -> Response(200, page("Sent to the TV. The playlist is loading now.<br>ส่งไปที่ทีวีแล้ว กำลังโหลดเพลย์ลิสต์"), p to e)
             }
         }
         else -> Response(405, page("Method not allowed"))
     }
 }
+
+private const val CREDENTIALS_WARNING = "This http:// URL seems to carry a login. It travels unencrypted, so others on the network " +
+    "can read it. Use https:// if your provider offers it, or press Send again to use it anyway. / " +
+    "ลิงก์ http:// นี้น่าจะมีรหัสผ่านอยู่ และส่งแบบไม่เข้ารหัส คนอื่นในเครือข่ายอ่านได้ ใช้ https:// ถ้าผู้ให้บริการรองรับ หรือกดส่งอีกครั้งเพื่อใช้ต่อ"
 
 fun htmlEscape(s: String) = buildString(s.length) {
     for (c in s) when (c) {
@@ -145,22 +181,34 @@ private const val STYLE = "<meta charset=utf-8><meta name=viewport content='widt
 
 private fun page(msg: String) = "<!doctype html>$STYLE<h2>BKK TV</h2><p>$msg</p>"
 
-private fun form(token: String, playlist: String, epg: String, error: String?) = "<!doctype html>$STYLE<h2>BKK TV</h2>" +
+/** [playlist]/[epg] are what the phone itself sent; [savedP]/[savedE] are shown only masked, as placeholders. */
+private fun form(token: String, playlist: String, epg: String, savedP: String, savedE: String, error: String?, confirm: Boolean) =
+    "<!doctype html>$STYLE<h2>BKK TV</h2>" +
     (error?.let { "<p class=err>${htmlEscape(it)}</p>" } ?: "") +
     "<form method=post action='/'><input type=hidden name=t value='${htmlEscape(token)}'>" +
-    "<label for=p>Playlist URL (M3U) / URL เพลย์ลิสต์</label><input id=p name=playlist type=url required value='${htmlEscape(playlist)}' autocomplete=off>" +
-    "<label for=e>EPG URL (XMLTV, optional) / URL ผังรายการ (ไม่บังคับ)</label><input id=e name=epg type=url value='${htmlEscape(epg)}' autocomplete=off>" +
+    (if (confirm) "<input type=hidden name=confirm value=1>" else "") +
+    "<label for=p>Playlist URL (M3U) / URL เพลย์ลิสต์</label><input id=p name=playlist type=url" +
+    (if (savedP.isBlank()) " required" else "") + " value='${htmlEscape(playlist)}' placeholder='${htmlEscape(maskUrl(savedP))}' autocomplete=off>" +
+    "<label for=e>EPG URL (XMLTV, optional) / URL ผังรายการ (ไม่บังคับ)</label><input id=e name=epg type=url" +
+    " value='${htmlEscape(epg)}' placeholder='${htmlEscape(maskUrl(savedE))}' autocomplete=off>" +
+    "<p>Leave a field empty to keep the URL saved on the TV. / เว้นว่างไว้เพื่อใช้ลิงก์เดิมที่บันทึกในทีวี</p>" +
     "<button>Send to TV / ส่งไปที่ทีวี</button></form>"
 
+/** Q6-11: 12 characters (60 bits) from an alphabet without 0/o and 1/l, short enough to type from the screen. */
+private const val TOKEN_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"
+
 private fun newToken(): String {
-    val b = ByteArray(16).also { SecureRandom().nextBytes(it) }
-    return b.joinToString("") { "%02x".format(it) }
+    val r = SecureRandom()
+    return String(CharArray(12) { TOKEN_CHARS[r.nextInt(TOKEN_CHARS.length)] })
 }
 
-/** The TV's private IPv4 address (Wi-Fi or Ethernet); the phone must be on the same network. */
+/** The TV's private IPv4 address; Wi-Fi and Ethernet first, never a VPN tunnel (S6-6), since the phone is on the LAN. */
 private fun lanAddress(): InetAddress? = runCatching {
     NetworkInterface.getNetworkInterfaces().toList()
-        .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+        .filter { it.isUp && !it.isLoopback && !it.isVirtual && !isTunnel(it.name) }
+        .sortedBy { if (it.name.startsWith("wlan") || it.name.startsWith("eth")) 0 else 1 }
         .flatMap { it.inetAddresses.toList() }
         .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
 }.getOrNull()
+
+fun isTunnel(name: String) = listOf("tun", "ppp", "ipsec", "wg", "rmnet", "ccmni").any { name.startsWith(it) }

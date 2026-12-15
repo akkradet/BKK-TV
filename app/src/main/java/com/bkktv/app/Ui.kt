@@ -214,11 +214,12 @@ fun Focusable(
     Box(
         modifier
             .drawBehind {
+                val step = GLOW.toPx() / 4 // Q6-13: in dp, so the button row's bleed (GLOW) covers it at every density
                 if (focused) for (i in 4 downTo 1) drawRoundRect(
                     Accent.copy(alpha = 0.09f),
-                    topLeft = Offset(-i * 5f, -i * 5f),
-                    size = Size(size.width + i * 10f, size.height + i * 10f),
-                    cornerRadius = CornerRadius(16f + i * 5f),
+                    topLeft = Offset(-i * step, -i * step),
+                    size = Size(size.width + i * 2 * step, size.height + i * 2 * step),
+                    cornerRadius = CornerRadius(8.dp.toPx() + i * step),
                 )
             }
             .background(if (focused) Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f), shape)
@@ -474,11 +475,11 @@ private fun SettingsScreen(s: TvState) {
 /** QR code of the phone-input page, with its address written under it for typing by hand. */
 @Composable
 private fun PhoneInput(url: String?) {
-    Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (url == null) { Text(stringResource(R.string.phone_input_unavailable), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp); return@Column }
         Text(stringResource(R.string.phone_input), color = Color.White, fontSize = 15.sp)
         QrCode(url, Modifier.size(200.dp))
-        Text(url.substringBefore("?"), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1)
+        Text(url.removePrefix("http://"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, softWrap = false) // Q6-11: with the token, so it works typed
     }
 }
 

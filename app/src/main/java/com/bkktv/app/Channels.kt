@@ -70,7 +70,13 @@ fun retryDelayMs(attempt: Int): Long? = RETRY_DELAYS_S.getOrNull(attempt - 1)?.t
  * Media3 error codes below 4000 are network, timeout and manifest-parsing failures, which a live stream recovers from.
  * Decoder (4xxx), audio sink (5xxx), DRM (6xxx) and video-processing (7xxx) errors repeat on every attempt, so they are not retried.
  */
-fun isRetryable(errorCode: Int): Boolean = errorCode < 4000
+fun isRetryable(errorCode: Int): Boolean = errorCode < 4000 && errorCode !in NOT_RETRYABLE
+
+/** Q6-8: below 4000 but the same on every attempt: an unsupported container or manifest, a wrong content type. */
+private val NOT_RETRYABLE = setOf(2003, 3003, 3004)
+
+/** Q6-7: the reconnect count starts over only when the stream's last unbroken run of playing lasted over 30 s. */
+fun attemptsAfterError(attempts: Int, lastRunMs: Long): Int = if (lastRunMs > 30_000) 0 else attempts
 
 /**
  * The channel in a refreshed playlist that stands for [old]: same key, else same tvg-id, else same name.
@@ -92,6 +98,10 @@ fun stableKey(key: String): String {
 /** What a saved channel key stood for, kept so the key can be found again when its whole url changes. */
 data class ChannelId(val tvgId: String?, val name: String)
 
+private fun sameIdentity(ch: Channel, id: ChannelId): Boolean =
+    if (ch.tvgId != null && id.tvgId != null) ch.tvgId.equals(id.tvgId, ignoreCase = true)
+    else ch.name.trim().equals(id.name.trim(), ignoreCase = true)
+
 /**
  * Saved channel keys (favorites, order, badges, last channel) that a reloaded playlist no longer has, mapped to the
  * one channel that stands for each: the key without its query (a new ?token=), else, through [ids], the same tvg-id,
@@ -106,7 +116,8 @@ fun migratedKeys(saved: Collection<String>, channels: List<Channel>, ids: Map<St
     for (k in saved) {
         if (k in present) continue
         val id = ids[k]
-        val ch = byStable[stableKey(k)]?.singleOrNull()
+        // Q6-6: a channel removed from a shared path must not hand its key to the sibling left there
+        val ch = byStable[stableKey(k)]?.singleOrNull()?.takeIf { id == null || sameIdentity(it, id) }
             ?: id?.tvgId?.let { byTvgId[it.lowercase()]?.singleOrNull() }
             ?: id?.let { byName[it.name.trim().lowercase()]?.singleOrNull() }
         if (ch != null) out[k] = ch.key

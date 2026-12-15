@@ -42,7 +42,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 this@TvState.isPlaying = isPlaying
-                if (isPlaying) { message = null; playingSince = SystemClock.elapsedRealtime() }
+                val now = SystemClock.elapsedRealtime()
+                if (isPlaying) { message = null; failed = false; playingSince = now } // Q6-5: also a recovery via onStart
+                else if (playingSince > 0) { lastRunMs = now - playingSince; playingSince = 0 } // Q6-7: a stall ends the run
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
             override fun onRenderedFirstFrame() { frameShown = true }
@@ -83,7 +85,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     private var digitJob: Job? = null
     private var retryJob: Job? = null
     private var attempts = 0 // automatic reconnects since the stream last played for a while
-    private var playingSince = 0L
+    private var playingSince = 0L // when the current unbroken run of playing started; 0 while not playing
+    private var lastRunMs = 0L // how long the last run lasted, for an error that follows a stall
     private var refreshJob: Job? = null
     private var playlistAt = 0L // elapsedRealtime of the last good playlist fetch; counts deep sleep too
 
@@ -187,8 +190,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         player.prepare()
     }
 
-    fun play(ch: Channel) {
-        current?.let { if (it.key != ch.key) previous = it }
+    fun play(ch: Channel, keepPrevious: Boolean = false) {
+        if (!keepPrevious) current?.let { if (it.key != ch.key) previous = it }
         retryJob?.cancel(); attempts = 0
         message = null
         startPlayback(ch)
@@ -212,8 +215,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     private fun onError(error: PlaybackException) {
         retryJob?.cancel()
         val now = SystemClock.elapsedRealtime()
-        if (playingSince > 0 && now - playingSince > 30_000) attempts = 0 // it played a while: a new outage, not the same one
-        playingSince = 0
+        // it played a while without a break: a new outage, not the same one
+        attempts = attemptsAfterError(attempts, if (playingSince > 0) now - playingSince else lastRunMs)
+        playingSince = 0; lastRunMs = 0
         val wait = if (started && isRetryable(error.errorCode)) retryDelayMs(attempts + 1) else null
         if (wait == null) { failed = true; message = ctx.getString(R.string.play_error, error.errorCodeName); return }
         attempts++
@@ -229,7 +233,10 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     private fun mediaSource(ch: Channel): MediaSource {
         val ua = ch.userAgent ?: USER_AGENT
         val extra = ch.headers + listOfNotNull(ch.referrer?.let { "Referer" to it }) // e.g. url|X-Forwarded-For=...
-        val headers = extra + ("User-Agent" to ua) // license requests get the same headers
+        val headers = extra + ("User-Agent" to ua)
+        // S6-8: url|Header= values are meant for the stream host; another license host gets only User-Agent and Referer
+        val licenseHeaders = if (sameHost(ch.licenseKey.orEmpty(), ch.url)) headers
+            else listOfNotNull(ch.referrer?.let { "Referer" to it }).toMap() + ("User-Agent" to ua)
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(false) // S-4: no https -> http downgrade
             .setUserAgent(ua)
@@ -247,7 +254,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                 }
             } else if (isUrl(key)) {
                 item.setDrmConfiguration(
-                    MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID).setLicenseUri(key.trim()).setLicenseRequestHeaders(headers).build(),
+                    MediaItem.DrmConfiguration.Builder(C.CLEARKEY_UUID).setLicenseUri(key.trim()).setLicenseRequestHeaders(licenseHeaders).build(),
                 )
             }
         }
@@ -258,6 +265,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         loadJob?.cancel() // M5: the newest request wins
         refreshJob?.cancel()
         epgJob?.cancel(); epgKey = null; epgGen++
+        retryJob?.cancel(); attempts = 0 // Q6-9: a pending retry would replay the old channel during the load
         message = ctx.getString(R.string.loading)
         loadJob = scope.launch {
             val (url, fav, ord) = withContext(Dispatchers.IO) { // M6: first prefs read happens off the main thread
@@ -274,7 +282,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             applyPlaylist(playlist, remap = false)
             message = null
             val resume = playlist.channels.firstOrNull { it.key == store.lastChannel } ?: playlist.channels.firstOrNull()
-            if (resume != null && current != resume) play(resume) // != also catches a changed url or header on the same key
+            // != also catches a changed url or header on the same key; Q6-4: the same channel under a new url is not a zap
+            if (resume != null && current != resume) play(resume, keepPrevious = current?.let { sameChannel(playlist.channels, it) } == resume)
             launch { // cancelled with loadJob; checks often so a refresh due during deep sleep runs soon after waking
                 while (true) { delay(10 * 60_000L); if (playlistStale()) refreshPlaylist()?.join() }
             }
@@ -341,8 +350,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         groups = gs
         carryOverKeys(playlist.channels)
         if (tab >= 2 + gs.size) tab = 0 // a reloaded playlist may have fewer groups
+        previous = previous?.let { sameChannel(playlist.channels, it) } // Q6-4: never one from an old playlist or url
         if (!remap) return
-        previous = previous?.let { sameChannel(playlist.channels, it) }
         val old = current ?: return
         val now = sameChannel(playlist.channels, old) ?: return // dropped from the playlist: keep playing what we have
         if (now == old) return

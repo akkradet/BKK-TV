@@ -66,6 +66,12 @@ fun exposesCredentials(url: String): Boolean {
     return names.any { it in CREDENTIAL_PARAMS } || ("u" in names && "p" in names) // lone ?p=2 / ?u=x are usually paging
 }
 
+/** True when both urls name the same host (case-insensitive); false when either cannot be parsed. */
+fun sameHost(a: String, b: String): Boolean = runCatching {
+    val ha = java.net.URI(a.trim()).host; val hb = java.net.URI(b.trim()).host
+    ha != null && ha.equals(hb, ignoreCase = true)
+}.getOrDefault(false)
+
 /** R2-5: an https request whose final URL (after redirects) is no longer https. */
 fun isDowngrade(requested: String, final: URL) =
     requested.trim().startsWith("https://", ignoreCase = true) && !final.protocol.equals("https", ignoreCase = true)

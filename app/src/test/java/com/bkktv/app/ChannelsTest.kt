@@ -152,4 +152,29 @@ class ChannelsTest {
         val m = migratedKeys(ids.keys + "http://h/hls/T1/unknown.m3u8", now, ids)
         assertEquals(mapOf("http://h/hls/T1/one.m3u8" to "http://h/hls/T2/one.m3u8", "http://h/hls/T1/two.m3u8" to "http://h/hls/T2/two.m3u8"), m)
     }
+
+    @Test fun unsupported_formats_are_not_retried() { // Q6-8
+        assertEquals(false, isRetryable(3003))
+        assertEquals(false, isRetryable(3004))
+        assertEquals(false, isRetryable(2003))
+        assertEquals(true, isRetryable(2001))
+        assertEquals(true, isRetryable(2004))
+    }
+
+    @Test fun attempts_reset_only_after_a_long_unbroken_run() { // Q6-7
+        assertEquals(5, attemptsAfterError(5, 2_000))
+        assertEquals(5, attemptsAfterError(5, 30_000))
+        assertEquals(0, attemptsAfterError(5, 30_001))
+    }
+
+    @Test fun a_removed_channel_does_not_hand_its_key_to_a_sibling() { // Q6-6
+        val now = listOf(Channel(2, "B", "u", tvgId = "b", key = "http://h/live.m3u8?ch=b"))
+        val ids = mapOf("http://h/live.m3u8?ch=a" to ChannelId("a", "A"))
+        assertEquals(emptyMap<String, String>(), migratedKeys(ids.keys, now, ids))
+        // without a stored identity the query-less match still applies (a rotated token)
+        assertEquals(mapOf("http://h/live.m3u8?ch=a" to "http://h/live.m3u8?ch=b"), migratedKeys(ids.keys, now))
+        // and with one that agrees, too
+        val same = mapOf("http://h/live.m3u8?tok=1" to ChannelId("b", "B"))
+        assertEquals(mapOf("http://h/live.m3u8?tok=1" to "http://h/live.m3u8?ch=b"), migratedKeys(same.keys, now, same))
+    }
 }

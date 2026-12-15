@@ -262,4 +262,10 @@ class NetTest {
         catch (e: IOException) { assertEquals("Too many redirects", e.message) }
         assertEquals(LOGO_MAX_REDIRECTS + 1, n)
     }
+
+    @Test fun same_host_check() { // S6-8
+        assertTrue(sameHost("https://CDN.h/key", "http://cdn.h/live.mpd"))
+        assertEquals(false, sameHost("https://lic.other/key", "http://cdn.h/live.mpd"))
+        assertEquals(false, sameHost("01234567:89abcdef", "http://cdn.h/live.mpd")) // an inline ClearKey pair, not a url
+    }
 }
