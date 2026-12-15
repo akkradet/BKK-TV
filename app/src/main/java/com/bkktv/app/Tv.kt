@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder, More, Aspect }
+enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder, More, Aspect, Url }
 
 enum class PinMode { Verify, New, Confirm }
 
@@ -201,7 +201,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             digits.isNotEmpty() -> cancelDigits()
             moving != null -> moving = null
             overlay == Overlay.ChannelMenu -> overlay = Overlay.Sidebar
-            overlay == Overlay.Hidden || overlay == Overlay.Playlists -> overlay = Overlay.Settings
+            overlay == Overlay.Hidden || overlay == Overlay.Playlists || overlay == Overlay.Url -> overlay = Overlay.Settings
             overlay == Overlay.Pin -> { pinAction = null; newPin = ""; overlay = if (pinMode == PinMode.Verify) Overlay.None else Overlay.Settings }
             overlay == Overlay.Reminder -> dismissReminder()
             else -> overlay = Overlay.None
@@ -221,6 +221,10 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         if (!store.hasPin || unlocked) { action(); return }
         pinMode = PinMode.Verify; pinAction = action; overlay = Overlay.Pin
     }
+
+    var editingEpg = false // which URL Overlay.Url edits
+        private set
+    fun editUrl(epg: Boolean) { editingEpg = epg; overlay = Overlay.Url }
 
     fun openSettings() { if (store.lockSettings) requirePin { overlay = Overlay.Settings } else overlay = Overlay.Settings }
 

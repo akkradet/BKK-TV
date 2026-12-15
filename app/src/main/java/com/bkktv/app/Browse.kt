@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -127,8 +128,8 @@ internal fun GuideScreen(s: TvState) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xF50B1426))) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+    Box(Modifier.fillMaxSize().background(Screen)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp)) {
             // details of the focused programme
             Column(Modifier.height(92.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -145,7 +146,7 @@ internal fun GuideScreen(s: TvState) {
                         val day = if (dayFmt.format(Date(it.start)) != dayFmt.format(Date(now))) dayFmt.format(Date(it.start)) + "  " else ""
                         day + fmt.format(Date(it.start)) + " – " + fmt.format(Date(it.stop))
                     }
-                    Text(listOfNotNull("${fch.number}  ${fch.name}", time).joinToString("   ·   "), color = Color(0xFFCCE9FF), fontSize = 15.sp, maxLines = 1)
+                    Text(listOfNotNull("${fch.number}  ${fch.name}", time).joinToString("   ·   "), color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, maxLines = 1)
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -181,6 +182,7 @@ internal fun GuideScreen(s: TvState) {
                                 Box(Modifier.width(area).fillMaxHeight()) {
                                     val shown = epg?.schedule(ch).orEmpty().filter { it.stop > winStart && it.start < winEnd }
                                     val cells: List<Programme?> = shown.ifEmpty { listOf(null) }
+                                    if (now in winStart until winEnd) Box(Modifier.offset(x = x(now)).width(2.dp).fillMaxHeight().background(Accent)) // under the cells, so it does not cross their titles
                                     for (p in cells) {
                                         val start = p?.start?.coerceAtLeast(winStart) ?: winStart
                                         val stop = p?.stop?.coerceAtMost(winEnd) ?: winEnd
@@ -205,18 +207,17 @@ internal fun GuideScreen(s: TvState) {
                                         ) {
                                             val live = p != null && now >= p.start && now < p.stop
                                             if (p != null && s.hasReminder(ch, p)) Icon(
-                                                Icons.Filled.Notifications, contentDescription = null, tint = Accent,
+                                                Icons.Filled.Notifications, contentDescription = null, tint = accent(),
                                                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp),
                                             )
                                             Text(
                                                 p?.title ?: stringResource(R.string.no_program),
-                                                color = if (p == null) Color.White.copy(alpha = 0.5f) else if (live) Color.White else Color.White.copy(alpha = 0.85f),
+                                                color = fg(if (p == null) 0.6f else if (live) 1f else 0.8f),
                                                 fontSize = 14.sp, fontWeight = if (live) FontWeight.Bold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 8.dp),
                                             )
                                         }
                                     }
-                                    if (now in winStart until winEnd) Box(Modifier.offset(x = x(now)).width(2.dp).fillMaxHeight().background(Accent))
                                 }
                             }
                         }
@@ -248,7 +249,7 @@ internal fun SearchScreen(s: TvState) {
         }
         channels = c; programmes = p
     }
-    Box(Modifier.fillMaxSize().background(Color(0xF50B1426)), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().background(Screen), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.width(760.dp).padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             IconText(stringResource(R.string.search), Icons.Filled.Search, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp)
             OutlinedTextField(
@@ -261,14 +262,14 @@ internal fun SearchScreen(s: TvState) {
             )
             if (query.isNotBlank() && channels.isEmpty() && programmes.isEmpty()) Text(stringResource(R.string.no_results), color = Color.White.copy(alpha = 0.7f))
             val nowLabel = stringResource(R.string.now_on)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CompositionLocalProvider(LocalIdleFill provides Color.Transparent) { LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(channels, key = { "c" + it.key }) { ch ->
                     Focusable({ s.playFrom(ch) }, Modifier.fillMaxWidth().then(if (ch == channels.first()) Modifier.focusRequester(firstResult) else Modifier)) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             AsyncImage(ch.logo, null, s.images, Modifier.size(32.dp), contentScale = ContentScale.Fit)
-                            Text("${ch.number}", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.width(40.dp))
-                            Text(ch.name, color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            ch.group?.let { Text(it, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1) }
+                            Text("${ch.number}", color = fg(0.6f), fontSize = 14.sp, modifier = Modifier.width(40.dp))
+                            Text(ch.name, color = fg(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            ch.group?.let { Text(it, color = fg(0.6f), fontSize = 13.sp, maxLines = 1) }
                         }
                     }
                 }
@@ -277,13 +278,13 @@ internal fun SearchScreen(s: TvState) {
                     Focusable({ s.playFrom(ch) }, Modifier.fillMaxWidth().then(if (first) Modifier.focusRequester(firstResult) else Modifier)) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val live = System.currentTimeMillis() >= p.start
-                            Text(if (live) nowLabel else fmt.format(Date(p.start)), color = if (live) Accent else Color.White.copy(alpha = 0.7f), fontSize = 14.sp, modifier = Modifier.width(82.dp))
-                            Text(p.title, color = Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text("${ch.number}  ${ch.name}", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1)
+                            Text(if (live) nowLabel else fmt.format(Date(p.start)), color = if (live) accent() else fg(0.7f), fontSize = 14.sp, modifier = Modifier.width(82.dp))
+                            Text(p.title, color = fg(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("${ch.number}  ${ch.name}", color = fg(0.6f), fontSize = 13.sp, maxLines = 1)
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }

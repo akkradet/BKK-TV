@@ -4,10 +4,8 @@ package com.bkktv.app
 
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,8 +28,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,18 +42,15 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,21 +58,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -93,14 +85,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -109,16 +99,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-internal val Accent = Color(0xFF00D1FF)
-internal val Panel = Color(0xEE0B1426)
 
 internal fun KeyEvent.down(a: Key, b: Key = a, c: Key = a, d: Key = a) = type == KeyEventType.KeyDown && (key == a || key == b || key == c || key == d)
 /** A text field keeps UP/DOWN for itself on a TV, so a remote could never leave it; move focus by hand. */
@@ -130,19 +115,9 @@ internal fun Modifier.upDownLeaves(fm: FocusManager) = onPreviewKeyEvent { e ->
     }
 }
 
-/**
- * On a TV a focused text field pops the keyboard up at once and the keyboard then takes every arrow key, so the remote
- * could not pass the field. Here the keyboard opens only when OK is pressed; UP/DOWN move on (see [upDownLeaves]).
- */
-@Composable
-internal fun Modifier.tvTextField(isTv: Boolean, fm: FocusManager): Modifier {
-    if (!isTv) return upDownLeaves(fm)
-    val kb = LocalSoftwareKeyboardController.current
-    var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(focused) { if (focused) { delay(80); kb?.hide() } } // after the field's own show() on focus
-    return onFocusChanged { focused = it.isFocused }
-        .onPreviewKeyEvent { e -> if (e.isOk()) { if (e.type == KeyEventType.KeyUp) kb?.show(); true } else false }
-        .upDownLeaves(fm)
+/** UP/DOWN at the end of this column stays there, instead of jumping to the column beside it. */
+internal fun Modifier.upDownStays() = focusProperties {
+    onExit = { if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) cancelFocusChange() }
 }
 
 internal fun KeyEvent.isOk() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
@@ -241,6 +216,7 @@ fun TvApp(s: TvState) {
             Overlay.Reminder -> ReminderDialog(s)
             Overlay.More -> MoreDialog(s)
             Overlay.Aspect -> AspectDialog(s)
+            Overlay.Url -> UrlDialog(s)
             Overlay.None -> {}
         }
         // drawn after the overlay so the sidebar cannot hide it; not over Settings or the centred dialogs
@@ -250,7 +226,7 @@ fun TvApp(s: TvState) {
     }
 }
 
-/** Focusable control with glowing focus; OK key = click, held OK = long click (DPAD remotes have no long-press events otherwise). */
+/** Focusable control, a white block while focused; [selected] marks the chosen one of a list. OK key = click, held OK = long click (DPAD remotes have no long-press events otherwise). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Focusable(
@@ -258,6 +234,7 @@ fun Focusable(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     onKey: (KeyEvent) -> Boolean = { false },
+    selected: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -266,17 +243,7 @@ fun Focusable(
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
-            .drawBehind {
-                val step = GLOW.toPx() / 4 // Q6-13: in dp, so the button row's bleed (GLOW) covers it at every density
-                if (focused) for (i in 4 downTo 1) drawRoundRect(
-                    Accent.copy(alpha = 0.09f),
-                    topLeft = Offset(-i * step, -i * step),
-                    size = Size(size.width + i * 2 * step, size.height + i * 2 * step),
-                    cornerRadius = CornerRadius(8.dp.toPx() + i * step),
-                )
-            }
-            .background(if (focused) Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f), shape)
-            .border(if (focused) 2.dp else 0.dp, if (focused) Accent else Color.Transparent, shape)
+            .background(if (focused) FocusFill else if (selected) ButtonFill else LocalIdleFill.current, shape)
             .onPreviewKeyEvent { e ->
                 when {
                     onKey(e) -> true
@@ -297,25 +264,15 @@ fun Focusable(
             // leave touch mode, so the info bar and sidebar would get no focus and ignore the remote
             .focusProperties { canFocus = true }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        content = content,
-    )
-}
-
-private val GLOW = 12.dp // how far Focusable's focus glow reaches past the button
-
-/** Lays the content out [d] wider on each side, so a clipping scroll container does not cut the focus glow. */
-private fun Modifier.bleedX(d: Dp) = layout { m, c ->
-    val e = d.roundToPx()
-    val p = m.measure(c.offset(horizontal = 2 * e))
-    layout(maxOf(p.width - 2 * e, 0), p.height) { p.place(-e, 0) }
+    ) { CompositionLocalProvider(LocalContentColor provides if (focused) Ink else Color.White) { content() } }
 }
 
 /** Text button content; the icon is decorative because the text already labels the control. */
 @Composable
-internal fun Label(text: String, icon: ImageVector? = null, color: Color = Color.White) =
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) { Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, color = color, fontSize = 16.sp, maxLines = 1)
+internal fun Label(text: String, icon: ImageVector? = null) =
+    Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, contentDescription = null, tint = fg(), modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, color = fg(), fontSize = 16.sp, maxLines = 1)
     }
 
 /** Decorative icon before a non-button text (titles, field labels, hints); the text carries the meaning. */
@@ -379,41 +336,37 @@ private fun InfoBar(s: TvState) {
                 }
             },
     ) {
-        Focusable({ s.overlay = Overlay.Sidebar }, Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) {
-            Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.channels), tint = Color.White, modifier = Modifier.padding(12.dp).size(24.dp))
-        }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF0000000))))
-                .padding(horizontal = 32.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000), Color(0xF2000000))))
+                .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                AsyncImage(ch?.logo, null, s.images, Modifier.size(72.dp), contentScale = ContentScale.Fit)
-                Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                AsyncImage(ch?.logo, null, s.images, Modifier.size(80.dp), contentScale = ContentScale.Fit)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("${ch?.number ?: ""}  ${ch?.name ?: ""}", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text("${ch?.number ?: ""}  ${ch?.name ?: ""}", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         QualityBadge(ch?.let(s::quality))
                         if (s.sleepAt > 0) IconText(stringResource(R.string.sleep_left, ((s.sleepAt - now) / 60_000 + 1).toInt()), TimerIcon, Color.White.copy(alpha = 0.8f), 14.sp, iconSize = 16.dp)
                     }
-                    Text(prog?.title ?: stringResource(R.string.no_program), color = Color(0xFFCCE9FF), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (prog != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(fmt.format(Date(prog.start)), color = Color.White, fontSize = 14.sp)
-                        LinearProgressIndicator(
-                            progress = { ((now - prog.start).toFloat() / (prog.stop - prog.start)).coerceIn(0f, 1f) },
-                            modifier = Modifier.weight(1f).height(6.dp), color = Accent, trackColor = Color.White.copy(alpha = 0.25f),
-                        )
-                        Text(fmt.format(Date(prog.stop)), color = Color.White, fontSize = 14.sp)
+                    Text(prog?.title ?: stringResource(R.string.no_program), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (prog != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(fmt.format(Date(prog.start)), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
+                        ProgressLine(prog, now, Modifier.weight(1f))
+                        Text(fmt.format(Date(prog.stop)), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
                     }
                     if (next != null) Text(
                         stringResource(R.string.next_program, fmt.format(Date(next.start)), next.title),
-                        color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(fmt.format(Date(now)), color = Color.White, fontSize = 26.sp, modifier = Modifier.align(Alignment.Top))
             }
-            // Six buttons for what is used while watching; previous channel, sleep timer, audio, subtitles and stream info
+            // The channel list and what is used while watching; previous channel, sleep timer, audio, subtitles and stream info
             // are under More. The row still scrolls if a narrow screen cannot fit them.
-            Row(Modifier.bleedX(GLOW).horizontalScroll(rememberScrollState()).padding(horizontal = GLOW), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Focusable({ s.overlay = Overlay.Sidebar }) { Label(stringResource(R.string.channels), Icons.Filled.Menu) }
                 Focusable(s::togglePlay, Modifier.focusRequester(firstFocus)) {
                     if (s.paused || s.failed) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
                 }
@@ -434,13 +387,23 @@ private fun InfoBar(s: TvState) {
 private fun Sidebar(s: TvState) {
     val moving = s.moving
     val list = s.list()
-    val state = rememberLazyListState()
     val target = list.firstOrNull { it.key == (moving ?: s.current?.key) } ?: list.firstOrNull() // a move started from the menu
+    val state = rememberLazyListState(maxOf(list.indexOf(target) - 2, 0)) // opens there, so the rows above are not built for nothing
     val targetFocus = remember { FocusRequester() }
+    val railState = rememberLazyListState(maxOf(s.tab - 3, 0))
+    val railFocus = remember { FocusRequester() } // the selected category
+    val scope = rememberCoroutineScope()
+    var opened by remember { mutableStateOf(false) }
+    suspend fun showTarget() = state.scrollToItem(maxOf(list.indexOf(target) - 2, 0))
+    fun toList() { scope.launch { showTarget(); runCatching { targetFocus.requestFocus() } } }
     LaunchedEffect(Unit) {
-        state.scrollToItem(maxOf(list.indexOf(target) - 2, 0))
-        runCatching { targetFocus.requestFocus() }
+        withFrameNanos {} // the rows exist after the first layout
+        runCatching { (if (list.isEmpty()) railFocus else targetFocus).requestFocus() }
+        opened = true
     }
+    // another category's list starts at its channel, not where the last one was; not while opening, as two scrolls cancel each other
+    LaunchedEffect(s.tab) { if (opened) showTarget() }
+    LaunchedEffect(list.indexOf(target)) { if (opened && moving != null) showTarget() } // the list follows a channel being moved
     val movingTab = s.tab
     DisposableEffect(Unit) { onDispose { s.moving = null } } // closing the sidebar ends move mode
     DisposableEffect(moving) { val m = moving; onDispose { if (m != null) s.persistOrder(movingTab) } } // M6: one write per move session
@@ -450,28 +413,39 @@ private fun Sidebar(s: TvState) {
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     var focused by remember { mutableStateOf<Channel?>(null) } // the channel the preview beside the list shows
 
-    Row {
-    Column(Modifier.width(400.dp).fillMaxHeight().background(Panel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val tabs = listOf(
-            stringResource(R.string.tab_all) to Icons.AutoMirrored.Filled.List,
-            stringResource(R.string.tab_favorites) to Icons.Filled.Star,
-            stringResource(R.string.tab_recent) to HistoryIcon,
-        ) + s.shownGroups().map { it to FolderIcon }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(tabs) { i, (label, icon) ->
-                Focusable({ s.moving = null; s.tab = i }) {
-                    val color = if (s.tab == i) Accent else Color.White
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, color = color, fontWeight = if (s.tab == i) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
-                    }
+    val tabs = listOf(
+        stringResource(R.string.tab_all) to Icons.AutoMirrored.Filled.List,
+        stringResource(R.string.tab_favorites) to Icons.Filled.Star,
+        stringResource(R.string.tab_recent) to HistoryIcon,
+    ) + s.shownGroups().map { it to FolderIcon }
+    CompositionLocalProvider(LocalIdleFill provides Color.Transparent) { Row {
+    // categories: moving onto one shows its channels; OK or RIGHT steps into them
+    LazyColumn(
+        Modifier.width(200.dp).fillMaxHeight().background(Screen).upDownStays().focusGroup().padding(horizontal = 10.dp), railState,
+        contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        itemsIndexed(tabs) { i, (label, icon) ->
+            fun pick() { if (s.tab != i) { s.moving = null; s.tab = i } }
+            Focusable(
+                { if (s.tab == i) toList() else pick() },
+                Modifier.fillMaxWidth().then(if (s.tab == i) Modifier.focusRequester(railFocus) else Modifier)
+                    .onFocusChanged { if (it.isFocused) { focused = null; pick() } },
+                onKey = { e -> if (e.down(Key.DirectionRight)) { toList(); true } else false },
+                selected = s.tab == i,
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, contentDescription = null, tint = fg(0.8f), modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(label, color = fg(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        if (moving != null) IconText(stringResource(R.string.move_hint), SwapVertIcon, Accent, 13.sp, iconSize = 16.dp)
-        if (list.isEmpty()) Text(stringResource(if (s.tab == TAB_RECENT) R.string.no_recent else R.string.no_favorites), color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(8.dp))
-        LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    }
+    Column(Modifier.width(380.dp).fillMaxHeight().background(Panel).padding(start = 12.dp, end = 12.dp, top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (moving != null) IconText(stringResource(R.string.move_hint), SwapVertIcon, Accent, 15.sp, iconSize = 18.dp)
+        else Text("${tabs.getOrNull(s.tab)?.first.orEmpty()}  ·  ${list.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
+        if (list.isEmpty()) Text(stringResource(if (s.tab == TAB_RECENT) R.string.no_recent else R.string.no_favorites), color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(12.dp))
+        LazyColumn(Modifier.upDownStays().focusGroup(), state, contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(list, key = { it.key }) { ch ->
                 val isMoving = moving == ch.key
                 Focusable(
@@ -486,186 +460,45 @@ private fun Sidebar(s: TvState) {
                                 true
                             }
                             e.down(Key.DirectionRight) -> { s.overlay = Overlay.None; true }
+                            e.down(Key.DirectionLeft) -> { runCatching { railFocus.requestFocus() }; true } // the selected category, not the one level with this row
                             else -> false
                         }
                     },
                 ) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AsyncImage(ch.logo, null, s.images, Modifier.size(44.dp), contentScale = ContentScale.Fit)
-                        Text("${ch.number}", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.width(34.dp))
+                        Text("${ch.number}", color = fg(0.6f), fontSize = 14.sp, modifier = Modifier.width(34.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(ch.name, color = if (ch.key == s.current?.key) Accent else Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ch.name, color = if (ch.key == s.current?.key) accent() else fg(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val prog = s.epg?.current(ch, now)
                             if (prog != null) {
-                                Text(prog.title, color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                LinearProgressIndicator(
-                                    progress = { ((now - prog.start).toFloat() / (prog.stop - prog.start)).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp).height(3.dp), color = Accent, trackColor = Color.White.copy(alpha = 0.2f),
-                                )
+                                Text(prog.title, color = fg(0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                ProgressLine(prog, now, Modifier.fillMaxWidth().padding(top = 4.dp), 3.dp, accent(), fg(0.2f))
                             }
                         }
                         QualityBadge(s.quality(ch))
-                        if (s.isLocked(ch)) Icon(Icons.Filled.Lock, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
-                        if (isMoving) Text("↕", color = Accent, fontSize = 20.sp)
-                        else if (ch.key in s.favorites) Text("★", color = Accent, fontSize = 14.sp)
+                        if (s.isLocked(ch)) Icon(Icons.Filled.Lock, contentDescription = null, tint = fg(0.7f), modifier = Modifier.size(16.dp))
+                        if (isMoving) Icon(SwapVertIcon, contentDescription = null, tint = accent(), modifier = Modifier.size(22.dp))
+                        else if (ch.key in s.favorites) Icon(Icons.Filled.Star, contentDescription = null, tint = accent(), modifier = Modifier.size(16.dp))
                     }
                 }
             }
         }
     }
-    focused?.takeIf { moving == null }?.let { ChannelPreview(s, it, now, Modifier.padding(start = 24.dp, top = 80.dp).width(460.dp)) }
-    }
+    focused?.takeIf { moving == null }?.let { ChannelPreview(s, it, now, Modifier.padding(24.dp).widthIn(max = 460.dp)) }
+    } }
 }
 
-private const val SEC_PLAYLIST = 0
-private const val SEC_PHONE = 1
-private const val SEC_CHANNELS = 2
-private const val SEC_PIN = 3
-private const val SEC_GENERAL = 4
-private const val SEC_NETWORK = 5
-private const val SEC_UPDATE = 6
-private const val SEC_ABOUT = 7
-private const val SEC_BACKUP = 8
-
-internal val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves after z made absolute
-    "PhoneAndroid",
-    "M16 1H8C6.34 1 5 2.34 5 4v16c0 1.66 1.34 3 3 3h8c1.66 0 3-1.34 3-3V4c0-1.66-1.34-3-3-3zM14 21h-4v-1h4v1zM17.25 18H6.75V4h10.5v14z",
-)
-
-/**
- * Settings in sections: the list on the left picks one (by focus, as on TV settings screens), its options are on the
- * right. OK or RIGHT on a section steps into it; BACK closes Settings. The section is kept while a sub-screen
- * (Playlists, Hidden, PIN) is open, so BACK from there lands where the user was.
- */
-@Composable
-private fun SettingsScreen(s: TvState) {
-    var playlist by remember { mutableStateOf(s.store.playlistUrl) }
-    var epg by remember { mutableStateOf(s.store.epgUrl) }
-    val save = remember { FocusRequester() }
-    val fm = LocalFocusManager.current
-    DisposableEffect(Unit) { s.startRemote(); onDispose { s.stopRemote() } } // the phone page lives only while Settings is open
-    val sections = listOfNotNull(
-        SEC_PLAYLIST to (R.string.section_playlist to Icons.AutoMirrored.Filled.List),
-        if (s.isTv) SEC_PHONE to (R.string.section_phone to PhoneIcon) else null,
-        SEC_CHANNELS to (R.string.section_channels to VisibilityOffIcon),
-        SEC_PIN to (R.string.section_pin to Icons.Filled.Lock),
-        SEC_NETWORK to (R.string.section_network to WifiIcon),
-        SEC_GENERAL to (R.string.section_general to Icons.Filled.Settings),
-        SEC_BACKUP to (R.string.section_backup to BackupIcon),
-        SEC_UPDATE to (R.string.section_update to Icons.Filled.Refresh),
-        SEC_ABOUT to (R.string.section_about to Icons.Filled.Info),
-    )
-    val sec = s.settingsSection.takeIf { c -> sections.any { it.first == c } } ?: SEC_PLAYLIST
-    val reqs = remember { sections.associate { it.first to FocusRequester() } }
-    LaunchedEffect(Unit) { runCatching { reqs.getValue(sec).requestFocus() } }
-
-    Box(Modifier.fillMaxSize().background(Color(0xF2000000))) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 32.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-            // ten entries do not fit a 540dp-high TV screen: the list scrolls with the focus
-            Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconText(stringResource(R.string.settings), Icons.Filled.Settings, Color.White, 26.sp, FontWeight.Bold, iconSize = 28.dp)
-                Spacer(Modifier.height(6.dp))
-                for ((id, label) in sections) {
-                    val (text, icon) = label
-                    Focusable(
-                        // a mouse or touch click does not move focus, so it picks the section itself; OK on the
-                        // focused (already shown) section steps into its options
-                        { if (id == sec) fm.moveFocus(FocusDirection.Right) else { s.settingsSection = id; runCatching { reqs.getValue(id).requestFocus() } } },
-                        Modifier.fillMaxWidth().focusRequester(reqs.getValue(id)).onFocusChanged { if (it.isFocused) s.settingsSection = id },
-                    ) { Label(stringResource(text), icon, color = if (id == sec) Accent else Color.White) }
-                }
-                Spacer(Modifier.height(10.dp))
-                Focusable({ s.overlay = Overlay.None }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.close), Icons.Filled.Close) }
-            }
-            var inPlaylist by remember { mutableStateOf(false) } // a text field keeps LEFT for its cursor
-            var inEpg by remember { mutableStateOf(false) }
-            Column(
-                Modifier.weight(1f).fillMaxHeight()
-                    // UP/DOWN past the first or last option stays put, instead of jumping to some section in the list
-                    .focusProperties { onExit = { if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) cancelFocusChange() } }
-                    .focusGroup()
-                    .verticalScroll(rememberScrollState())
-                    // LEFT goes back to this section in the list, not to whichever entry lines up with the focused option
-                    .onPreviewKeyEvent { e -> e.down(Key.DirectionLeft) && !inPlaylist && !inEpg && runCatching { reqs.getValue(sec).requestFocus() }.isSuccess },
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                val (title, icon) = sections.first { it.first == sec }.second
-                IconText(stringResource(title), icon, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp)
-                when (sec) {
-                    SEC_PLAYLIST -> {
-                        OutlinedTextField(playlist, { playlist = it }, Modifier.fillMaxWidth().onFocusChanged { inPlaylist = it.isFocused }.tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.playlist_url), Icons.AutoMirrored.Filled.List, iconSize = 16.dp) }, singleLine = true)
-                        // DOWN from the full-width field goes to Save, not to whatever button is nearest its centre
-                        OutlinedTextField(epg, { epg = it }, Modifier.fillMaxWidth().onFocusChanged { inEpg = it.isFocused }.focusProperties { down = save }.tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.epg_url), Icons.Filled.DateRange, iconSize = 16.dp) }, singleLine = true)
-                        if (exposesCredentials(playlist) || exposesCredentials(epg)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Color(0xFFFFC107), 14.sp, iconSize = 18.dp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Focusable({
-                                s.store.playlistUrl = playlist; s.store.epgUrl = epg
-                                s.overlay = Overlay.None
-                                s.reload()
-                            }, Modifier.focusRequester(save)) { Label(stringResource(R.string.reload), Icons.Filled.Refresh) }
-                            Focusable({ s.overlay = Overlay.Playlists }) { Label(stringResource(R.string.playlists, s.profiles.size), Icons.AutoMirrored.Filled.List) }
-                        }
-                    }
-                    SEC_PHONE -> PhoneInput(s.remoteUrl)
-                    SEC_CHANNELS -> {
-                        Text(stringResource(R.string.channels_hint), color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
-                        Focusable({ s.overlay = Overlay.Hidden }) { Label(stringResource(R.string.hidden_items, s.hidden.size + s.hiddenGroups.size), VisibilityOffIcon) }
-                    }
-                    SEC_PIN -> {
-                        val pinSet = remember(s.pinVersion) { s.store.hasPin }
-                        val lockSet = remember(s.pinVersion) { s.store.lockSettings }
-                        Text(stringResource(R.string.pin_hint), color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
-                        Focusable({ s.startNewPin() }) { Label(stringResource(if (pinSet) R.string.pin_change else R.string.pin_set), Icons.Filled.Lock) }
-                        if (pinSet) {
-                            Focusable({ s.toggleLockSettings() }) { Label((if (lockSet) "● " else "○ ") + stringResource(R.string.lock_settings)) }
-                            Focusable({ s.removePin() }) { Label(stringResource(R.string.pin_remove)) }
-                        }
-                    }
-                    SEC_NETWORK -> NetworkSection(s)
-                    SEC_UPDATE -> UpdateSection(s)
-                    SEC_ABOUT -> AboutSection(s)
-                    SEC_BACKUP -> BackupSection(s)
-                    SEC_GENERAL -> {
-                        var auto by remember { mutableStateOf(s.store.autostart) }
-                        Focusable({ auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }) {
-                            Label((if (auto) "● " else "○ ") + stringResource(R.string.autostart))
-                        }
-                        if (auto && s.needsOverlayPermission()) Text(stringResource(R.string.autostart_permission), color = Color(0xFFFFC107), fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** QR code of the phone-input page, with its address written under it for typing by hand. */
-@Composable
-private fun PhoneInput(url: String?) {
-    Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (url == null) { Text(stringResource(R.string.phone_input_unavailable), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp); return@Column }
-        Text(stringResource(R.string.phone_input), color = Color.White, fontSize = 15.sp)
-        QrCode(url, Modifier.size(200.dp))
-        Text(url.removePrefix("http://"), color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, softWrap = false) // Q6-11: with the token, so it works typed
-    }
-}
-
-@Composable
-private fun QrCode(text: String, modifier: Modifier) {
-    val m = remember(text) { QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2)) }
-    Canvas(modifier.background(Color.White)) {
-        val cell = size.minDimension / m.width
-        for (y in 0 until m.height) for (x in 0 until m.width) if (m[x, y]) {
-            drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f)) // +0.5 hides seams between cells
-        }
-    }
-}
-
+/** A menu along the right edge, so the picture stays in view. */
 @Composable
 internal fun Dialog(title: String, icon: ImageVector, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color(0xB0000000)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(520.dp).background(Panel, RoundedCornerShape(16.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconText(title, icon, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp)
-            content()
+    Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            Modifier.width(400.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 32.dp, top = 32.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(Modifier.padding(start = 16.dp, bottom = 12.dp)) { IconText(title, icon, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp) }
+            CompositionLocalProvider(LocalIdleFill provides Color.Transparent) { content() }
         }
     }
 }
@@ -683,7 +516,7 @@ private fun TrackPicker(s: TvState, type: Int) {
             if (type == C.TRACK_TYPE_TEXT) Focusable({
                 s.player.trackSelectionParameters = s.player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
                 s.overlay = Overlay.None
-            }, Modifier.fillMaxWidth().focusRequester(first)) { Label((if (off) "● " else "○ ") + stringResource(R.string.off), ClosedCaptionDisabledIcon) }
+            }, Modifier.fillMaxWidth().focusRequester(first)) { OptionRow(stringResource(R.string.off), icon = ClosedCaptionDisabledIcon, selected = off) }
             if (groups.isEmpty() && type == C.TRACK_TYPE_AUDIO) Text(stringResource(R.string.no_tracks), color = Color.White)
             val focusFirstTrack = type != C.TRACK_TYPE_TEXT // text has "Off" first
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -699,7 +532,7 @@ private fun TrackPicker(s: TvState, type: Int) {
                             s.player.trackSelectionParameters = s.player.trackSelectionParameters.buildUpon()
                                 .setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
                             s.overlay = Overlay.None
-                        }, Modifier.fillMaxWidth().then(m)) { Label((if (g.isTrackSelected(i) && !disabled) "● " else "○ ") + label) }
+                        }, Modifier.fillMaxWidth().then(m)) { OptionRow(label, selected = g.isTrackSelected(i) && !disabled) }
                     }
                 }
             }
@@ -725,7 +558,7 @@ private fun StreamInfo(s: TvState) {
             stringResource(R.string.audio_label) + " " + stringResource(R.string.codecs) to (a?.codecs ?: a?.sampleMimeType ?: unknown),
         )
         rows.forEach { (k, value) ->
-            Row { Text(k, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.width(220.dp)); Text(value, color = Color.White) }
+            Row { Text(k, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(start = 16.dp).width(150.dp)); Text(value, color = Color.White) }
         }
         Focusable({ s.overlay = Overlay.None }, Modifier.focusRequester(first)) { Label(stringResource(R.string.close), Icons.Filled.Close) }
     }
@@ -736,7 +569,7 @@ private fun StreamInfo(s: TvState) {
 internal fun QualityBadge(q: String?) {
     if (q == null) return
     Text(
-        q, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-        modifier = Modifier.background(if (q == "SD") Color(0xFFB0BEC5) else Accent, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+        q, color = fg(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        modifier = Modifier.background(fg(0.15f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }

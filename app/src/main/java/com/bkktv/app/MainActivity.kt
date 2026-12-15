@@ -3,8 +3,11 @@ package com.bkktv.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -25,7 +28,7 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         tv = TvState(applicationContext, Store(this), scope)
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { TvApp(tv) } }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) { CompositionLocalProvider(LocalContentColor provides Color.White) { TvApp(tv) } } }
         tv.reload()
     }
 

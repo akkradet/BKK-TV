@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,10 +61,10 @@ internal fun AspectDialog(s: TvState) {
     Dialog(stringResource(R.string.aspect), AspectIcon) {
         for ((mode, label) in listOf(ASPECT_FIT to R.string.aspect_fit, ASPECT_ZOOM to R.string.aspect_zoom, ASPECT_STRETCH to R.string.aspect_stretch)) {
             Focusable({ s.setAspect(ch, mode); s.overlay = Overlay.None }, Modifier.fillMaxWidth().then(if (mode == cur) Modifier.focusRequester(first) else Modifier)) {
-                Label((if (mode == cur) "● " else "○ ") + stringResource(label), color = if (mode == cur) Accent else Color.White)
+                OptionRow(stringResource(label), selected = mode == cur)
             }
         }
-        Text(stringResource(R.string.aspect_hint), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+        Hint(stringResource(R.string.aspect_hint))
     }
 }
 
@@ -100,16 +98,16 @@ internal fun BackupSection(s: TvState) {
         }
     }
     val canPick = remember { hasFilePicker(ctx) }
-    Text(stringResource(R.string.backup_hint), color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
+    Hint(stringResource(R.string.backup_hint))
     if (canPick) {
-        Focusable({ save.launch("bkktv-backup.txt") }) { Label(stringResource(R.string.backup_save), BackupIcon) }
-        Focusable({ open.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }) { Label(stringResource(R.string.backup_restore), Icons.Filled.Refresh) }
-    } else if (!s.isTv) Text(stringResource(R.string.backup_no_picker), color = Color(0xFFFFC107), fontSize = 15.sp)
+        SettingRow(stringResource(R.string.backup_save), icon = BackupIcon) { save.launch("bkktv-backup.txt") }
+        SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh) { open.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }
+    } else if (!s.isTv) Hint(stringResource(R.string.backup_no_picker), Warn)
     if (s.isTv) {
-        Text(stringResource(if (canPick) R.string.backup_phone else R.string.backup_phone_only), color = Color.White.copy(alpha = if (canPick) 0.6f else 0.9f), fontSize = if (canPick) 13.sp else 15.sp)
-        if (!canPick) Focusable({ s.settingsSection = 1 }) { Label(stringResource(R.string.section_phone), PhoneIcon) }
+        Hint(stringResource(if (canPick) R.string.backup_phone else R.string.backup_phone_only))
+        if (!canPick) SettingRow(stringResource(R.string.section_phone), icon = PhoneIcon) { s.settingsSection = SEC_PLAYLIST } // the QR code is there
     }
-    status?.let { Text(it, color = Accent, fontSize = 15.sp) }
+    status?.let { Hint(it, Accent) }
 }
 
 /**
@@ -138,13 +136,10 @@ internal fun ChannelPreview(s: TvState, ch: Channel, now: Long, modifier: Modifi
         }
         if (prog == null) Text(stringResource(R.string.no_program), color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp)
         else {
-            Text(prog.title, color = Color(0xFFCCE9FF), fontSize = 17.sp, maxLines = 2)
+            Text(prog.title, color = Color.White, fontSize = 17.sp, maxLines = 2)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(fmt.format(Date(prog.start)), color = Color.White, fontSize = 13.sp)
-                LinearProgressIndicator(
-                    progress = { ((now - prog.start).toFloat() / (prog.stop - prog.start)).coerceIn(0f, 1f) },
-                    modifier = Modifier.weight(1f).height(5.dp), color = Accent, trackColor = Color.White.copy(alpha = 0.25f),
-                )
+                ProgressLine(prog, now, Modifier.weight(1f))
                 Text(fmt.format(Date(prog.stop)), color = Color.White, fontSize = 13.sp)
             }
         }

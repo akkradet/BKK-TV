@@ -23,9 +23,9 @@
     <string name="play_error">Playback error: %1$s. Press OK on Play to retry</string>
     <string name="no_channel">No channel %1$d</string>
     <string name="no_playlist">Open Settings and enter a playlist URL</string>
-    <string name="playlist_url">Playlist URL (M3U/M3U8)</string>
-    <string name="epg_url">EPG URL override (XMLTV, optional)</string>
-    <string name="reload">Save and reload</string>
+    <string name="playlist_url">Playlist link (M3U)</string>
+    <string name="epg_url">TV guide link (EPG)</string>
+    <string name="reload">Reload playlist</string>
     <string name="move_hint">Move: Up/Down, OK to finish</string>
     <string name="resolution">Resolution</string>
     <string name="bitrate">Bitrate</string>
@@ -36,7 +36,7 @@
     <string name="cleartext_credentials_warning">Warning: this http:// URL contains a username, password or token. It is sent unencrypted and anyone on the network can read it. Use https:// if your provider supports it.</string>
     <string name="reconnecting">Connection lost. Reconnecting (%1$d/%2$d)…</string>
     <string name="previous_channel">Previous</string>
-    <string name="phone_input">Scan with your phone to enter the URLs there</string>
+    <string name="phone_input">Scan with your phone to enter the links</string>
     <string name="phone_input_unavailable">Connect the TV to Wi-Fi or Ethernet to enter the URLs from a phone</string>
     <string name="guide">TV Guide</string>
     <string name="search">Search</string>
@@ -48,7 +48,6 @@
     <string name="move_channel">Move</string>
     <string name="hide_channel">Hide channel</string>
     <string name="hide_group">Hide group %1$s</string>
-    <string name="hidden_items">Hidden (%1$d)</string>
     <string name="hidden_title">Hidden channels and groups</string>
     <string name="hidden_empty">Nothing is hidden</string>
     <string name="unhide_hint">Press OK to show it again</string>
@@ -59,7 +58,6 @@
     <string name="sleep_left">Off in %1$d min</string>
     <string name="sleep_minutes">%1$d minutes</string>
     <string name="sleep_done">Sleep timer: playback stopped. Press OK on Play to watch again</string>
-    <string name="playlists">Playlists (%1$d)</string>
     <string name="playlists_title">Playlists</string>
     <string name="playlist_n">Playlist %1$d</string>
     <string name="add_playlist">Add playlist</string>
@@ -83,17 +81,14 @@
     <string name="reminder_set">Reminder set</string>
     <string name="reminder_removed">Reminder removed</string>
     <string name="guide_hint">OK on a programme not on yet sets a reminder</string>
-    <string name="section_playlist">Playlist</string>
     <string name="section_phone">Phone input</string>
-    <string name="section_channels">Channels and groups</string>
-    <string name="section_pin">PIN lock</string>
+    <string name="section_channels">Channels and locks</string>
     <string name="section_general">General</string>
     <string name="channels_hint">Hold OK on a channel in the channel list to move, hide or lock it. Hidden channels and groups are listed here.</string>
     <string name="pin_hint">A PIN locks the groups you choose, and can lock this Settings screen too.</string>
     <string name="more">More</string>
     <string name="section_network">Network (DNS)</string>
-    <string name="section_update">Updates</string>
-    <string name="section_about">About</string>
+    <string name="section_about">About and updates</string>
     <string name="dns_hint">DNS turns server names into addresses. DNS over HTTPS keeps the names you look up from your internet provider and gets past DNS-based blocking. It applies to playlists, guides, logos and streams.</string>
     <string name="dns_system">System default</string>
     <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>
@@ -124,8 +119,14 @@
     <string name="backup_saved">Saved</string>
     <string name="backup_error">Could not do it: %1$s</string>
     <string name="backup_not_ours">That file is not a BKK TV backup</string>
-    <string name="backup_no_picker">This device has no file picker. Use the phone page instead (Settings > Phone input)</string>
-    <string name="backup_phone">On a TV you can also download or restore the backup from your phone: open Settings > Phone input and scan the QR code.</string>
+    <string name="backup_no_picker">This device has no file picker. Use the phone page instead (Settings > Playlists)</string>
+    <string name="backup_phone">On a TV you can also download or restore the backup from your phone: open Settings > Playlists and scan the QR code.</string>
     <string name="preview_hint">OK to watch · hold OK for more</string>
-    <string name="backup_phone_only">This TV has no file picker. Back up and restore from your phone instead: open Phone input, scan the QR code, then use Download backup or Restore on the page.</string>
+    <string name="backup_phone_only">This TV has no file picker. Back up and restore from your phone instead: open Playlists, scan the QR code, then use Download backup or Restore on the page.</string>
+    <string name="switch_playlist">Switch or add playlist</string>
+    <string name="count_items">Saved: %1$d</string>
+    <string name="not_set">Not set</string>
+    <string name="epg_from_playlist">From the playlist</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
 </resources>

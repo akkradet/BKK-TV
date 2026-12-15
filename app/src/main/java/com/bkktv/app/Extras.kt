@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,7 +80,7 @@ internal fun PinDialog(s: TvState) {
             Text("●".repeat(entered.length) + "○".repeat(4 - entered.length), color = Color.White, fontSize = 34.sp, letterSpacing = 12.sp)
             error?.let { Text(stringResource(it), color = Color(0xFFFFC107), fontSize = 15.sp) }
             val keys = listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9), listOf(-1, 0, -2))
-            for (row in keys) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (row in keys) CompositionLocalProvider(LocalIdleFill provides ButtonFill) { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (k in row) Focusable(
                     {
                         when (k) { -1 -> entered = entered.dropLast(1); -2 -> s.back(); else -> add(k) }
@@ -87,10 +88,10 @@ internal fun PinDialog(s: TvState) {
                     Modifier.width(96.dp).then(if (k == 1) Modifier.focusRequester(first) else Modifier),
                 ) {
                     Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        Text(when (k) { -1 -> "⌫"; -2 -> "✕"; else -> "$k" }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(when (k) { -1 -> "⌫"; -2 -> "✕"; else -> "$k" }, color = fg(), fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -129,7 +130,7 @@ internal fun PlaylistsDialog(s: TvState) {
                     Focusable({ s.switchProfile(pr.id) }, Modifier.weight(1f).then(if (pr.id == active) Modifier.focusRequester(first) else Modifier)
                         .then(if (last) Modifier.focusProperties { down = add } else Modifier)) {
                         val name = pr.name.ifEmpty { hostOf(s.store.playlistUrlOf(pr.id)) }.ifEmpty { stringResource(R.string.playlist_n, i + 1) }
-                        Label((if (pr.id == active) "● " else "○ ") + name, color = if (pr.id == active) Accent else Color.White)
+                        OptionRow(name, selected = pr.id == active)
                     }
                     if (pr.id != active) Focusable({ if (confirm == pr.id) { confirm = null; s.deleteProfile(pr.id) } else confirm = pr.id }) {
                         Label(stringResource(if (confirm == pr.id) R.string.delete_confirm else R.string.delete), Icons.Filled.Delete)
@@ -156,7 +157,7 @@ internal fun ReminderDialog(s: TvState) {
     LaunchedEffect(r) { runCatching { first.requestFocus() }; delay(60_000); s.dismissReminder() }
     Dialog(stringResource(R.string.reminder_title), Icons.Filled.Notifications) {
         Text(r.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(fmt.format(Date(r.start)) + "   ·   " + r.channel, color = Color(0xFFCCE9FF), fontSize = 16.sp)
+        Text(fmt.format(Date(r.start)) + "   ·   " + r.channel, color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Focusable({ s.watchReminder() }, Modifier.focusRequester(first)) { Label(stringResource(R.string.watch), Icons.Filled.PlayArrow) }
             Focusable({ s.dismissReminder() }) { Label(stringResource(R.string.close), Icons.Filled.Close) }

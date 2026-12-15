@@ -1,6 +1,7 @@
 package com.bkktv.app
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import kotlinx.coroutines.CancellationException
@@ -57,12 +59,11 @@ internal fun MoreDialog(s: TvState) {
 
 @Composable
 internal fun NetworkSection(s: TvState) {
-    Text(stringResource(R.string.dns_hint), color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
     for ((mode, label) in listOf(DNS_SYSTEM to R.string.dns_system, DNS_CLOUDFLARE to R.string.dns_cloudflare, DNS_GOOGLE to R.string.dns_google)) {
-        val on = s.dnsMode == mode
-        Focusable({ s.setDns(mode) }, Modifier.fillMaxWidth()) { Label((if (on) "● " else "○ ") + stringResource(label), color = if (on) Accent else Color.White) }
+        SettingRow(stringResource(label), selected = s.dnsMode == mode) { s.setDns(mode) }
     }
-    if (s.dnsMode != DNS_SYSTEM) Text(stringResource(R.string.dns_note), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+    Hint(stringResource(R.string.dns_hint))
+    if (s.dnsMode != DNS_SYSTEM) Hint(stringResource(R.string.dns_note))
 }
 
 @Composable
@@ -74,8 +75,7 @@ internal fun UpdateSection(s: TvState) {
     val scope = rememberCoroutineScope()
     val res = LocalContext.current.resources
     fun error(e: Exception) = res.getString(R.string.update_error, e.message ?: e.javaClass.simpleName)
-    Text(stringResource(R.string.version_current, name, code), color = Color.White, fontSize = 17.sp)
-    Focusable({
+    SettingRow(stringResource(R.string.update_check), stringResource(R.string.version_current, name, code), Icons.Filled.Refresh) {
         if (!busy) {
             busy = true; info = null; status = res.getString(R.string.update_checking)
             scope.launch {
@@ -88,11 +88,11 @@ internal fun UpdateSection(s: TvState) {
                 busy = false
             }
         }
-    }) { Label(stringResource(R.string.update_check), Icons.Filled.Refresh) }
-    status?.let { Text(it, color = if (info != null) Accent else Color.White.copy(alpha = 0.8f), fontSize = 16.sp) }
+    }
+    status?.let { Hint(it, if (info != null) Accent else Color.White.copy(alpha = 0.8f)) }
     info?.let { u ->
-        if (u.notes.isNotBlank()) Text(u.notes, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, maxLines = 6)
-        Focusable({
+        if (u.notes.isNotBlank()) Text(u.notes, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, maxLines = 6, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        SettingRow(stringResource(R.string.update_install), icon = Icons.Filled.PlayArrow) {
             if (!busy) {
                 busy = true; status = res.getString(R.string.update_downloading)
                 scope.launch {
@@ -106,18 +106,13 @@ internal fun UpdateSection(s: TvState) {
                     busy = false
                 }
             }
-        }) { Label(stringResource(R.string.update_install), Icons.Filled.PlayArrow) }
+        }
     }
 }
 
 @Composable
-internal fun AboutSection(s: TvState) {
-    val (name, code) = remember { s.appVersion() }
-    Text(stringResource(R.string.app_name) + "   " + stringResource(R.string.version_current, name, code), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    Text(stringResource(R.string.about_text), color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
-    Text(
-        stringResource(R.string.about_device, android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL, android.os.Build.VERSION.RELEASE),
-        color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp,
-    )
-    Text(stringResource(R.string.about_libs), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+internal fun AboutSection() {
+    Hint(stringResource(R.string.about_text))
+    Hint(stringResource(R.string.about_device, android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL, android.os.Build.VERSION.RELEASE))
+    Hint(stringResource(R.string.about_libs))
 }
