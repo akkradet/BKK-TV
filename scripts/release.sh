@@ -16,7 +16,7 @@ apk="$out/bkktv-$name.apk"
 cp app/build/outputs/apk/release/app-release.apk "$apk"
 sha=$(sha256sum "$apk" | cut -d' ' -f1)
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-python3 - "$out/update.json" "$code" "$name" "https://github.com/$repo/releases/download/$tag/bkktv-$name.apk" "$sha" "$notes" <<'PY'
+"$(command -v python3 >/dev/null && python3 -c "" 2>/dev/null && echo python3 || echo python)" - "$out/update.json" "$code" "$name" "https://github.com/$repo/releases/download/$tag/bkktv-$name.apk" "$sha" "$notes" <<'PY'
 import json, sys
 p, code, name, apk, sha, notes = sys.argv[1:]
 json.dump({"versionCode": int(code), "versionName": name, "apk": apk, "sha256": sha, "notes": notes}, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
