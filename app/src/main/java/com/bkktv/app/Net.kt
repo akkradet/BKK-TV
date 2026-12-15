@@ -37,7 +37,11 @@ const val PLAYLIST_REFRESH_MS = 2 * 3600_000L // stream urls often carry tokens 
 private val CREDENTIAL_PARAMS = setOf(
     "username", "user", "password", "pass", "passwd", "pwd", "secret", "pin",
     "token", "access_token", "auth_token", "key", "api_key", "apikey", "auth", "sid", "mac",
+    // R4-3: more login and signed-url names (Wowza wmsAuthSign, Akamai hdnts/hdnea/__token__)
+    "login", "pw", "passcode", "credential", "credentials", "session", "sessionid", "session_id", "jwt",
+    "signature", "sig", "auth_key", "access_key", "api-key", "x-api-key", "wmsauthsign", "hdnts", "hdnea", "__token__",
 )
+private val XTREAM_SHORT_ID = Regex("""\d+(\.(ts|m3u8))?""")
 // Xtream-style: /<user>/<pass>/get.php, /live/<user>/<pass>/<id>.ts
 private val XTREAM_ENDPOINTS = setOf("get.php", "xmltv.php", "player_api.php", "panel_api.php", "m3u", "m3u_plus")
 private val XTREAM_PREFIXES = setOf("live", "movie", "series", "timeshift", "playlist")
@@ -53,10 +57,11 @@ fun exposesCredentials(url: String): Boolean {
     val seg = path.split('/').filter { it.isNotEmpty() }.map { it.lowercase() }
     if (seg.size >= 3 && seg.last() in XTREAM_ENDPOINTS) return true
     if (seg.size >= 4 && seg.first() in XTREAM_PREFIXES) return true // /live/<user>/<pass>/<id>; 3 segments is too common (R3-4)
+    if (seg.size == 3 && XTREAM_SHORT_ID.matches(seg[2])) return true // R4-3: Xtream short form /<user>/<pass>/<id>
     val query = rest.substringAfter('?', "").substringBefore('#')
     val names = query.split('&', ';').map { p ->
         val name = p.substringBefore('=')
-        (runCatching { URLDecoder.decode(name, "UTF-8") }.getOrDefault(name)).lowercase()
+        (runCatching { URLDecoder.decode(name, "UTF-8") }.getOrDefault(name)).lowercase().removePrefix("amp;") // R4-3: "&amp;" copied from HTML
     }.toSet()
     return names.any { it in CREDENTIAL_PARAMS } || ("u" in names && "p" in names) // lone ?p=2 / ?u=x are usually paging
 }
@@ -119,20 +124,32 @@ suspend fun <T> fetch(url: String, maxBytes: Long, timeoutMs: Long, parse: (Inpu
 const val LOGO_MAX_BYTES = 2L * 1024 * 1024
 const val LOGO_DISK_CACHE_BYTES = 20L * 1024 * 1024
 
-/**
- * R2-2 / R2-3: client for channel logos. No https -> http redirect (http -> https is followed), a total deadline,
- * and a 2 MB body cap (by Content-Length up front, and by counting for chunked bodies).
- * An application interceptor (R3-1/R3-2): it sees the final URL after redirects and the body after gunzip,
- * where Content-Length is dropped, so the counter is what enforces the cap for gzip responses.
- */
 /** R4-3: one logo client per process, shared by every TvState's ImageLoader (shutdown() does not release it). */
 val logoClient: OkHttpClient by lazy { logoHttpClient() }
 
+const val LOGO_MAX_REDIRECTS = 5
+
+/**
+ * R2-2 / R2-3: client for channel logos. No https -> http redirect (http -> https is followed), a total deadline,
+ * and a 2 MB body cap (by Content-Length up front, and by counting for chunked bodies).
+ * An application interceptor (R3-1/R3-2): it sees the body after gunzip, where Content-Length is dropped, so the
+ * counter is what enforces the cap for gzip responses. R4-1: it follows redirects itself, so an https -> http hop
+ * is refused before the cleartext request is sent; the final-URL check stays as a second guard.
+ */
 fun logoHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .callTimeout(15, TimeUnit.SECONDS)
+    .followRedirects(false)
     .addInterceptor { chain ->
         val req = chain.request()
-        val r = chain.proceed(req)
+        var r = chain.proceed(req)
+        var hops = 0
+        while (r.isRedirect) {
+            val next = r.header("Location")?.let { r.request.url.resolve(it) } ?: break
+            r.close()
+            if (++hops > LOGO_MAX_REDIRECTS) throw IOException("Too many redirects")
+            if (req.url.isHttps && !next.isHttps) throw IOException("Redirect from https to http refused")
+            r = chain.proceed(req.newBuilder().url(next).build())
+        }
         if (isDowngrade(req.url.toString(), r.request.url.toUrl())) { r.close(); throw IOException("Redirect from https to http refused") }
         val body = r.body ?: return@addInterceptor r
         if (body.contentLength() > LOGO_MAX_BYTES) { r.close(); throw TooLargeException(LOGO_MAX_BYTES) }

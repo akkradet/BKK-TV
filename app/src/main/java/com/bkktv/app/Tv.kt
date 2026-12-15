@@ -284,10 +284,19 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                 }
             }.getOrNull() ?: return@launch
             while (true) { // L2: the guide covers 36 h, so refresh it while the app stays open; a failed refresh keeps the old guide
-                for (u in epgUrls) {
+                var merged: Epg? = null // L3: every url (up to EPG_MAX_URLS) adds its channels; the caps cover them all
+                for (u in epgUrls.take(EPG_MAX_URLS)) {
+                    val progLeft = EPG_MAX_PROGRAMMES - (merged?.programmeCount ?: 0)
+                    val namesLeft = EPG_MAX_NAMES - (merged?.nameCount ?: 0)
+                    if (progLeft <= 0) break
                     val now = System.currentTimeMillis()
-                    val e = load { fetch(u, EPG_MAX_BYTES, EPG_TIMEOUT_MS) { parseXmltv(it, now - 3 * 3600_000L, now + 36 * 3600_000L, wantedIds = ids, wantedNames = names) } }.getOrNull()
-                    if (e != null) { epg = e; break }
+                    val e = load {
+                        fetch(u, EPG_MAX_BYTES, EPG_TIMEOUT_MS) {
+                            parseXmltv(it, now - 3 * 3600_000L, now + 36 * 3600_000L, progLeft, maxOf(namesLeft, 0), wantedIds = ids, wantedNames = names)
+                        }
+                    }.getOrNull() ?: continue
+                    merged = merged?.plus(e) ?: e
+                    epg = merged // show the first guide without waiting for the rest
                 }
                 delay(EPG_REFRESH_MS) // cancelled with loadJob on the next reload()
             }

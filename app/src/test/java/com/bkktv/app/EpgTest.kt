@@ -2,6 +2,7 @@ package com.bkktv.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EpgTest {
@@ -136,5 +137,39 @@ class EpgTest {
         assertNull(filtered.current(ch("Other 0"), t0 + 60_000L))
         val unfiltered = parseXmltv(doc("", body).byteInputStream(), maxProgrammes = 3)
         assertNull(unfiltered.current(ch(" Late Channel "), t0 + 60_000L))
+    }
+
+    private fun xml(s: String) = parseXmltvR(s.byteInputStream())
+    private fun parseXmltvR(i: java.io.InputStream, names: Set<String>? = null) =
+        parseXmltv(i, wantedIds = if (names == null) null else emptySet(), wantedNames = names)
+    private val now9 = 1_700_000_000_000L
+    private fun p9(ch: String, title: String) =
+        """<programme channel="$ch" start="20231114000000 +0000" stop="20231116000000 +0000"><title>$title</title></programme>"""
+
+    @Test fun oversized_attribute_is_refused_before_it_is_built() { // R4-2
+        val big = "<tv><programme channel=\"" + "a".repeat(EPG_TAG_MAX + 10) + "\" start=\"20231114000000\"/></tv>"
+        try { xml(big); org.junit.Assert.fail("not refused") } catch (e: java.io.IOException) { assertTrue(e.message!!.contains("tag longer")) }
+    }
+
+    @Test fun normal_tags_and_long_text_pass_the_tag_guard() {
+        val epg = xml("<tv>" + p9("a", "x".repeat(EPG_TAG_MAX * 2)) + "</tv>")
+        assertEquals(1, epg.programmeCount)
+    }
+
+    @Test fun name_match_works_when_channel_comes_after_its_programmes() { // R5-1
+        val doc = "<tv>" + p9("ch9", "News") + p9("other", "Skip") + """<channel id="ch9"><display-name>Nine HD</display-name></channel></tv>"""
+        val epg = parseXmltvR(doc.byteInputStream(), setOf("nine hd"))
+        assertEquals("News", epg.current(Channel(1, "Nine HD", "u"), now9)?.title)
+        assertEquals(1, epg.programmeCount)
+    }
+
+    @Test fun guides_from_several_urls_merge_and_the_first_wins() { // L3
+        val a = xml("<tv>" + p9("a", "A1") + p9("b", "B1") + "</tv>")
+        val b = xml("<tv>" + p9("b", "B2") + p9("c", "C2") + "</tv>")
+        val m = a + b
+        assertEquals("A1", m.current(Channel(1, "x", "u", tvgId = "a"), now9)?.title)
+        assertEquals("B1", m.current(Channel(2, "x", "u", tvgId = "b"), now9)?.title)
+        assertEquals("C2", m.current(Channel(3, "x", "u", tvgId = "c"), now9)?.title)
+        assertEquals(3, m.programmeCount)
     }
 }

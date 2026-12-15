@@ -5,6 +5,8 @@ import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 import java.io.BufferedInputStream
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.StringReader
 import javax.xml.parsers.SAXParserFactory
@@ -15,12 +17,21 @@ class Epg(
     private val programmes: Map<String, List<Programme>>,
     private val idByName: Map<String, String>,
 ) {
+    val programmeCount = programmes.values.sumOf { it.size }
+    val nameCount = idByName.size
+
     /** Match by tvg-id first, then by channel display-name (case-insensitive). */
     fun current(ch: Channel, now: Long): Programme? {
         val id = ch.tvgId?.lowercase()?.takeIf { it in programmes } ?: idByName[ch.name.trim().lowercase()] ?: return null
         return programmes[id]?.firstOrNull { now >= it.start && now < it.stop }
     }
+
+    /** L3: guides from several EPG urls; for a channel id or name both have, this (the earlier url) wins. */
+    operator fun plus(other: Epg) = Epg(other.programmes + programmes, other.idByName + idByName)
 }
+
+/** L3: how many EPG urls of one playlist are fetched and merged. */
+const val EPG_MAX_URLS = 5
 
 private val TIME = Regex("""^(\d{8,14})\s*([+-]\d{4})?""")
 
@@ -52,6 +63,29 @@ const val EPG_TEXT_MAX = 128
 const val EPG_MAX_PROGRAMMES = 50_000
 const val EPG_MAX_NAMES = 10_000
 const val EPG_ID_MAX = 128 // R2-1: longer channel ids are skipped
+const val EPG_TAG_MAX = 64 * 1024 // R4-2: longest run from '<' to '>' (a tag with its attributes)
+const val EPG_PENDING_MAX = 10_000 // R5-1: programmes held until a later <channel> may claim them by display-name
+
+/**
+ * R4-2: refuses a tag longer than [max] bytes before the parser builds it, so one huge attribute cannot use up memory
+ * (the byte cap alone allowed 150 MB). '<' and '>' are single bytes in UTF-8 and never occur inside a multi-byte
+ * character; UTF-16 is already refused by [prologIsSafe].
+ */
+class TagLengthGuard(input: InputStream, private val max: Int = EPG_TAG_MAX) : FilterInputStream(input) {
+    private var inTag = false
+    private var len = 0
+    private fun see(b: Int) {
+        when (b) {
+            '<'.code -> { inTag = true; len = 0 }
+            '>'.code -> inTag = false
+            else -> if (inTag && ++len > max) throw IOException("XMLTV tag longer than ${max / 1024} KB")
+        }
+    }
+    override fun read(): Int = super.read().also { if (it >= 0) see(it) }
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { n -> for (i in off until off + n) see(b[i].toInt() and 0xff) }
+    override fun skip(n: Long): Long = if (n <= 0) 0 else maxOf(read(ByteArray(minOf(n, 8192L).toInt())), 0).toLong() // read, so skipped bytes are checked too
+    override fun markSupported() = false
+}
 
 /**
  * S-3: true when the prolog (everything before the root element) declares no entity.
@@ -85,13 +119,16 @@ fun prologIsSafe(head: String): Boolean {
  * Streams the XMLTV document; keeps only programmes overlapping [minStop, maxStart].
  * A programme without `stop` lasts until the next programme of its channel (L4).
  * R4-2: with [wantedIds] (lower-case tvg-ids) or [wantedNames] (lower-case display names), only those channels are
- * kept, so the caps count kept entries only. A name match maps the `<channel>` id; XMLTV puts channels before programmes.
+ * kept, so the caps count kept entries only. A name match maps the `<channel>` id. XMLTV puts channels before
+ * programmes; R5-1: for files that do not, up to [EPG_PENDING_MAX] programmes of not-yet-known channels are held and
+ * kept at the end if a later `<channel>` name matched.
  */
 fun parseXmltv(
     input: InputStream,
     minStop: Long = Long.MIN_VALUE,
     maxStart: Long = Long.MAX_VALUE,
     maxProgrammes: Int = EPG_MAX_PROGRAMMES,
+    maxNames: Int = EPG_MAX_NAMES,
     wantedIds: Set<String>? = null,
     wantedNames: Set<String>? = null,
 ): Epg {
@@ -106,6 +143,7 @@ fun parseXmltv(
     if (!prologIsSafe(String(head, 0, n, Charsets.ISO_8859_1))) throw SAXException("XMLTV refused: entity declaration or prolog over 64 KB")
 
     val progs = HashMap<String, MutableList<Programme>>()
+    val pending = ArrayList<Pair<String, Programme>>()
     val names = HashMap<String, String>()
     var count = 0
     val h = object : DefaultHandler() {
@@ -134,15 +172,16 @@ fun parseXmltv(
                 "display-name" -> {
                     val k = text.toString().trim().lowercase()
                     val wanted = !filter || wantedNames?.contains(k) == true
-                    if (inName && wanted && chId.isNotEmpty() && names.size < EPG_MAX_NAMES && k !in names) { names[k] = chId; nameIds += chId }
+                    if (inName && wanted && chId.isNotEmpty() && names.size < maxNames && k !in names) { names[k] = chId; nameIds += chId }
                     inName = false
                 }
                 "title" -> if (inTitle) { title = text.toString().trim(); inTitle = false }
                 "programme" -> {
                     val known = stop > start && stop >= minStop
-                    if (start > 0 && (stop == 0L || known) && start <= maxStart && progId.isNotEmpty() && (!filter || wantedIds?.contains(progId) == true || progId in nameIds) && count < maxProgrammes) {
-                        progs.getOrPut(progId) { ArrayList() } += Programme(start, stop, title.orEmpty())
-                        count++
+                    if (start > 0 && (stop == 0L || known) && start <= maxStart && progId.isNotEmpty() && count < maxProgrammes) {
+                        val p = Programme(start, stop, title.orEmpty())
+                        if (!filter || wantedIds?.contains(progId) == true || progId in nameIds) { progs.getOrPut(progId) { ArrayList() } += p; count++ }
+                        else if (wantedNames != null && pending.size < EPG_PENDING_MAX) pending += progId to p
                     }
                     inProg = false
                 }
@@ -153,7 +192,8 @@ fun parseXmltv(
     for (feature in listOf("http://xml.org/sax/features/external-general-entities", "http://xml.org/sax/features/external-parameter-entities")) {
         runCatching { f.setFeature(feature, false) } // not every parser knows these; resolveEntity above is the fallback
     }
-    f.newSAXParser().parse(b, h)
+    f.newSAXParser().parse(TagLengthGuard(b), h)
+    for ((id, p) in pending) if (id in nameIds && count < maxProgrammes) { progs.getOrPut(id) { ArrayList() } += p; count++ }
     val out = progs.mapValues { (_, l) ->
         l.sortBy { it.start }
         l.mapIndexedNotNull { i, p ->

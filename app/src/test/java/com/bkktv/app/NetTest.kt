@@ -225,4 +225,41 @@ class NetTest {
         try { logo(server); fail("not refused") } catch (_: TooLargeException) {}
         server.close()
     }
+
+    @Test fun credential_warning_r4_3_shapes() {
+        for (u in listOf(
+            "http://h:8080/user1/pass1/1234", "http://h/u/p/1234.ts", "http://h/u/p/55.m3u8",
+            "http://h/x?login=a", "http://h/x?pw=b", "http://h/live.m3u8?wmsAuthSign=abc", "http://h/a.m3u8?hdnts=exp=1~hmac=2",
+            "http://h/x?type=m3u&amp;password=b", "http://h/x?x-api-key=1", "http://h/x?jwt=e30",
+        )) assertTrue(u, exposesCredentials(u))
+        for (u in listOf(
+            "http://h/tv/list/index.m3u8", "http://h/a/b/c/1234", "http://h/news/2024/list.m3u", "http://h/x?session_count=1",
+        )) assertEquals(u, false, exposesCredentials(u))
+    }
+
+    /** R4-1: an https logo redirected to http is refused before any request goes to the http url. */
+    @Test fun logo_https_to_http_redirect_is_refused_before_sending() {
+        val seen = ArrayList<String>()
+        val client = logoHttpClient().newBuilder().addInterceptor { chain ->
+            seen += chain.request().url.toString()
+            val b = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+            if (chain.request().url.isHttps) b.code(301).message("Moved").header("Location", "http://h/l.png").body("".toResponseBody()).build()
+            else b.code(200).message("OK").body("png".toResponseBody()).build()
+        }.build()
+        try { client.newCall(Request.Builder().url("https://h/l.png").build()).execute().close(); fail("downgrade not refused") }
+        catch (e: IOException) { assertEquals("Redirect from https to http refused", e.message) }
+        assertEquals(listOf("https://h/l.png"), seen)
+    }
+
+    @Test fun logo_redirect_loop_is_cut() {
+        var n = 0
+        val client = logoHttpClient().newBuilder().addInterceptor { chain ->
+            n++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(302).message("Found")
+                .header("Location", "/l.png").body("".toResponseBody()).build()
+        }.build()
+        try { client.newCall(Request.Builder().url("https://h/l.png").build()).execute().close(); fail("loop not cut") }
+        catch (e: IOException) { assertEquals("Too many redirects", e.message) }
+        assertEquals(LOGO_MAX_REDIRECTS + 1, n)
+    }
 }
