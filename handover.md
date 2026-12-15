@@ -1,4 +1,4 @@
-# Handover - BKK TV (2026-12-15)
+# STALE - read 2026-12-15, work continued
 
 ## In flight
 

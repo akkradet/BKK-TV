@@ -91,4 +91,31 @@ class ChannelsTest {
         assertNull(qualityOf(plain, emptyMap()))
         assertEquals("SD", qualityOf(plain, mapOf("k6" to 576)))
     }
+
+    @Test fun retry_waits_longer_then_gives_up() {
+        assertEquals(1000L, retryDelayMs(1))
+        assertEquals(2000L, retryDelayMs(2))
+        assertEquals(30_000L, retryDelayMs(RETRY_ATTEMPTS))
+        assertNull(retryDelayMs(RETRY_ATTEMPTS + 1))
+        assertNull(retryDelayMs(0))
+    }
+
+    @Test fun only_network_and_parsing_errors_retry() {
+        assertEquals(true, isRetryable(2001)) // IO network connection failed
+        assertEquals(true, isRetryable(2004)) // bad http status
+        assertEquals(true, isRetryable(3002)) // manifest malformed
+        assertEquals(false, isRetryable(4001)) // decoder init failed
+        assertEquals(false, isRetryable(6004)) // DRM license acquisition failed
+    }
+
+    @Test fun same_channel_after_refresh() {
+        val old = Channel(5, "Sport 1", "http://s/sport?token=old", tvgId = "sp1", key = "http://s/sport?token=old")
+        val byKey = Channel(9, "Renamed", "http://s/sport?token=old", key = "http://s/sport?token=old")
+        val byId = Channel(5, "Sport One", "http://s/sport?token=new", tvgId = "SP1", key = "http://s/sport?token=new")
+        val byName = Channel(5, " sport 1 ", "http://s/sport?token=new", key = "http://s/sport?token=new")
+        assertEquals(byKey, sameChannel(listOf(byId, byKey), old))
+        assertEquals(byId, sameChannel(listOf(byName, byId), old))
+        assertEquals(byName, sameChannel(listOf(byName), old))
+        assertNull(sameChannel(listOf(Channel(1, "News", "http://n")), old))
+    }
 }

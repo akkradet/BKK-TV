@@ -4,6 +4,7 @@ package com.bkktv.app
 
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,6 +94,9 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
@@ -120,6 +124,7 @@ fun TvApp(s: TvState) {
                 val d = e.digit()
                 when {
                     e.key == Key.Back && s.canGoBack() -> { if (e.type == KeyEventType.KeyUp) s.back(); true }
+                    e.key == Key.LastChannel && (s.overlay == Overlay.None || s.overlay == Overlay.Info) -> { if (e.type == KeyEventType.KeyDown) s.playPrevious(); true }
                     d != null && (s.overlay == Overlay.None || s.overlay == Overlay.Info) -> { if (e.type == KeyEventType.KeyDown) s.digit(d); true }
                     s.digits.isNotEmpty() && e.isOk() -> { if (e.type == KeyEventType.KeyUp) s.commitDigits(); true }
                     else -> false
@@ -270,6 +275,7 @@ private val ClosedCaptionDisabledIcon = vectorIcon(
     "M6.83 4H19c1.1 0 2 .9 2 2v12c0 .05-.01.1-.02.16l-3.38-3.38C17.84 14.59 18 14.32 18 14v-1h-1.5v.5h-.17l-1.83-1.83V10.5h2V11H18v-1c0-.55-.45-1-1-1h-3c-.55 0-1 .45-1 1v.17L6.83 4zM19.78 22.61L17.17 20H5c-1.11 0-2-.9-2-2V6c0-.05.02-.1.02-.15L1.39 4.22l1.41-1.41 18.38 18.38-1.4 1.42zM11 13.83L10.17 13H9.5v.5h-2v-3h.17L6.4 9.22C6.16 9.41 6 9.68 6 10v4c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-.17z",
 )
 private val FolderIcon = vectorIcon("Folder", "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z")
+private val SkipPreviousIcon = vectorIcon("SkipPrevious", "M6 6h2v12H6zm3.5 6l8.5 6V6z")
 private val SwapVertIcon = vectorIcon("SwapVert", "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z")
 private val StarBorderIcon = vectorIcon(
     "StarBorder",
@@ -330,6 +336,7 @@ private fun InfoBar(s: TvState) {
                 Focusable(s::togglePlay, Modifier.focusRequester(firstFocus)) {
                     if (s.paused) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
                 }
+                if (s.previous != null) Focusable({ s.playPrevious() }) { Label(stringResource(R.string.previous_channel), SkipPreviousIcon) }
                 Focusable({ s.overlay = Overlay.Audio }) { Label(stringResource(R.string.audio), AudiotrackIcon) }
                 Focusable({ s.overlay = Overlay.Subtitles }) { Label(stringResource(R.string.subtitles), ClosedCaptionIcon) }
                 Focusable({ s.overlay = Overlay.StreamInfo }) { Label(stringResource(R.string.stream_info), Icons.Filled.Info) }
@@ -418,20 +425,46 @@ private fun SettingsScreen(s: TvState) {
     var epg by remember { mutableStateOf(s.store.epgUrl) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    DisposableEffect(Unit) { s.startRemote(); onDispose { s.stopRemote() } } // the phone page lives only while Settings is open
     Box(Modifier.fillMaxSize().background(Color(0xF2000000)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(640.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            IconText(stringResource(R.string.settings), Icons.Filled.Settings, Color.White, 28.sp, FontWeight.Bold, iconSize = 30.dp)
-            OutlinedTextField(playlist, { playlist = it }, Modifier.fillMaxWidth().focusRequester(first), label = { IconText(stringResource(R.string.playlist_url), Icons.AutoMirrored.Filled.List, iconSize = 16.dp) }, singleLine = true)
-            OutlinedTextField(epg, { epg = it }, Modifier.fillMaxWidth(), label = { IconText(stringResource(R.string.epg_url), Icons.Filled.DateRange, iconSize = 16.dp) }, singleLine = true)
-            if (exposesCredentials(playlist) || exposesCredentials(epg)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Color(0xFFFFC107), 14.sp, iconSize = 18.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Focusable({
-                    s.store.playlistUrl = playlist; s.store.epgUrl = epg
-                    s.overlay = Overlay.None
-                    s.reload()
-                }) { Label(stringResource(R.string.reload), Icons.Filled.Refresh) }
-                Focusable({ s.overlay = Overlay.None }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
+        Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.width(if (s.isTv) 560.dp else 640.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                IconText(stringResource(R.string.settings), Icons.Filled.Settings, Color.White, 28.sp, FontWeight.Bold, iconSize = 30.dp)
+                OutlinedTextField(playlist, { playlist = it }, Modifier.fillMaxWidth().focusRequester(first), label = { IconText(stringResource(R.string.playlist_url), Icons.AutoMirrored.Filled.List, iconSize = 16.dp) }, singleLine = true)
+                OutlinedTextField(epg, { epg = it }, Modifier.fillMaxWidth(), label = { IconText(stringResource(R.string.epg_url), Icons.Filled.DateRange, iconSize = 16.dp) }, singleLine = true)
+                if (exposesCredentials(playlist) || exposesCredentials(epg)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Color(0xFFFFC107), 14.sp, iconSize = 18.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Focusable({
+                        s.store.playlistUrl = playlist; s.store.epgUrl = epg
+                        s.overlay = Overlay.None
+                        s.reload()
+                    }) { Label(stringResource(R.string.reload), Icons.Filled.Refresh) }
+                    Focusable({ s.overlay = Overlay.None }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
+                }
             }
+            if (s.isTv) PhoneInput(s.remoteUrl)
+        }
+    }
+}
+
+/** QR code of the phone-input page, with its address written under it for typing by hand. */
+@Composable
+private fun PhoneInput(url: String?) {
+    Column(Modifier.width(220.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (url == null) { Text(stringResource(R.string.phone_input_unavailable), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp); return@Column }
+        Text(stringResource(R.string.phone_input), color = Color.White, fontSize = 15.sp)
+        QrCode(url, Modifier.size(200.dp))
+        Text(url.substringBefore("?"), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun QrCode(text: String, modifier: Modifier) {
+    val m = remember(text) { QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2)) }
+    Canvas(modifier.background(Color.White)) {
+        val cell = size.minDimension / m.width
+        for (y in 0 until m.height) for (x in 0 until m.width) if (m[x, y]) {
+            drawRect(Color.Black, Offset(x * cell, y * cell), Size(cell + 0.5f, cell + 0.5f)) // +0.5 hides seams between cells
         }
     }
 }

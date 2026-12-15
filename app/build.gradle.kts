@@ -35,5 +35,6 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
 }

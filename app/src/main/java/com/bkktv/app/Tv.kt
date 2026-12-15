@@ -3,6 +3,8 @@
 package com.bkktv.app
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,13 +40,16 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     val player: ExoPlayer = ExoPlayer.Builder(ctx).build().apply {
         playWhenReady = true
         addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { this@TvState.isPlaying = isPlaying; if (isPlaying) message = null }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                this@TvState.isPlaying = isPlaying
+                if (isPlaying) { message = null; playingSince = SystemClock.elapsedRealtime() }
+            }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
             override fun onTracksChanged(tracks: Tracks) { this@TvState.tracks = tracks; rememberHeight(tracks) }
             override fun onPlayerError(error: PlaybackException) {
                 // M2: a live stream paused too long falls behind the window; rejoin the live edge
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { this@apply.seekToDefaultPosition(); this@apply.prepare() }
-                else message = ctx.getString(R.string.play_error, error.errorCodeName)
+                else onError(error)
             }
         })
     }
@@ -53,6 +58,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var channels by mutableStateOf(emptyList<Channel>())
     var epg by mutableStateOf<Epg?>(null)
     var current by mutableStateOf<Channel?>(null)
+    var previous by mutableStateOf<Channel?>(null) // the channel before [current], for the last-channel key
     var favorites by mutableStateOf(emptySet<String>()) // loaded off the main thread in reload()
     var orders by mutableStateOf(emptyMap<String, List<String>>())
     var groups by mutableStateOf(emptyList<String>()) // group-title tabs after All and Favorites
@@ -68,6 +74,16 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     private var wasLive = false
     private var started = false // N2: no prepare/play while the activity is stopped
     private var digitJob: Job? = null
+    private var retryJob: Job? = null
+    private var attempts = 0 // automatic reconnects since the stream last played for a while
+    private var playingSince = 0L
+    private var refreshJob: Job? = null
+    private var playlistAt = 0L // elapsedRealtime of the last good playlist fetch; counts deep sleep too
+
+    /** Phone input (QR code) is offered only on TVs, where typing a URL with the remote is the problem. */
+    val isTv = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    var remoteUrl by mutableStateOf<String?>(null)
+    private var remote: RemoteInput? = null
 
     /** R2-2 / R2-3: the one loader for channel logos (capped client, bounded disk cache). */
     val images: ImageLoader = ImageLoader.Builder(ctx)
@@ -97,12 +113,20 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         if (n == null) return
         val ch = channelByNumber(channels, n)
         if (ch != null) { play(ch); overlay = Overlay.Info; return }
+        if (n == 0 && playPrevious()) return // a lone 0 is "last channel" unless the playlist has a channel 0
         val text = ctx.getString(R.string.no_channel, n)
         message = text
         scope.launch { delay(2000); if (message == text) message = null }
     }
 
     private fun cancelDigits() { digitJob?.cancel(); digits = "" }
+
+    /** Swaps to the channel watched before this one; false when there is none yet. */
+    fun playPrevious(): Boolean {
+        val p = previous ?: return false
+        play(p); overlay = Overlay.Info
+        return true
+    }
 
     /** In-memory only; [persistOrder] writes it once when move mode ends (M6). */
     fun setOrder(t: Int, keys: List<String>) { orders = orders + (category(t) to keys) }
@@ -134,6 +158,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         when {
             (state == Player.STATE_IDLE || state == Player.STATE_ENDED) && player.mediaItemCount > 0 -> {
                 message = null
+                retryJob?.cancel(); attempts = 0
                 if (state == Player.STATE_ENDED) player.seekToDefaultPosition()
                 player.prepare(); player.play()
             }
@@ -143,21 +168,50 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
 
     /** M4: stop() frees decoders and the DRM session while hidden; playWhenReady is kept, so a user pause survives (H2). */
-    fun onStop() { started = false; wasLive = player.isCurrentMediaItemLive; player.stop() }
+    fun onStop() { started = false; retryJob?.cancel(); stopRemote(); wasLive = player.isCurrentMediaItemLive; player.stop() }
     fun onStart() {
         started = true
+        if (overlay == Overlay.Settings) startRemote()
+        if (playlistStale()) refreshPlaylist() // e.g. the TV slept overnight and the stream tokens expired
         if (player.mediaItemCount == 0) return
         if (wasLive) player.seekToDefaultPosition()
         player.prepare()
     }
 
     fun play(ch: Channel) {
+        current?.let { if (it.key != ch.key) previous = it }
+        retryJob?.cancel(); attempts = 0
+        message = null
+        startPlayback(ch)
+    }
+
+    private fun startPlayback(ch: Channel) {
         current = ch
         store.lastChannel = ch.key
-        message = null
         player.setMediaSource(mediaSource(ch))
         player.play() // sets playWhenReady only; nothing plays until prepare()
         if (started) player.prepare() // N2: otherwise onStart prepares
+    }
+
+    /**
+     * A dropped stream reconnects by itself, waiting longer each time (retryDelayMs). An HTTP error status often means
+     * the token in the url expired, so the playlist is fetched again first and the retry uses the channel's new url.
+     */
+    private fun onError(error: PlaybackException) {
+        retryJob?.cancel()
+        val now = SystemClock.elapsedRealtime()
+        if (playingSince > 0 && now - playingSince > 30_000) attempts = 0 // it played a while: a new outage, not the same one
+        playingSince = 0
+        val wait = if (started && isRetryable(error.errorCode)) retryDelayMs(attempts + 1) else null
+        if (wait == null) { message = ctx.getString(R.string.play_error, error.errorCodeName); return }
+        attempts++
+        message = ctx.getString(R.string.reconnecting, attempts, RETRY_ATTEMPTS)
+        val badStatus = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        retryJob = scope.launch {
+            delay(wait)
+            if (badStatus && SystemClock.elapsedRealtime() - playlistAt > 60_000) refreshPlaylist()?.join() // at most once a minute
+            current?.let(::startPlayback)
+        }
     }
 
     private fun mediaSource(ch: Channel): MediaSource {
@@ -190,6 +244,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     fun reload() {
         loadJob?.cancel() // M5: the newest request wins
+        refreshJob?.cancel()
         message = ctx.getString(R.string.loading)
         loadJob = scope.launch {
             val (url, fav, ord) = withContext(Dispatchers.IO) { // M6: first prefs read happens off the main thread
@@ -198,17 +253,17 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             favorites = fav; orders = ord
             heights = withContext(Dispatchers.IO) { store.heights() }
             if (url.isEmpty()) { message = ctx.getString(R.string.no_playlist); overlay = Overlay.Settings; return@launch }
-            val pl = load { fetch(url, PLAYLIST_MAX_BYTES, PLAYLIST_TIMEOUT_MS) { parseM3u(it.reader(Charsets.UTF_8).readText()) } }
+            val pl = load { fetchPlaylist(url) }
             pl.onFailure { message = ctx.getString(R.string.load_error, it.message ?: it.javaClass.simpleName); return@launch }
             val playlist = pl.getOrThrow()
-            val gs = groupsOf(playlist.channels)
-            orders = orders + withContext(Dispatchers.IO) { gs.associate { "g:$it" to store.order("g:$it") } }
-            channels = playlist.channels
-            groups = gs
-            if (tab >= 2 + gs.size) tab = 0 // a reloaded playlist may have fewer groups
+            playlistAt = SystemClock.elapsedRealtime()
+            applyPlaylist(playlist, remap = false)
             message = null
             val resume = playlist.channels.firstOrNull { it.key == store.lastChannel } ?: playlist.channels.firstOrNull()
-            if (resume != null && current?.key != resume.key) play(resume)
+            if (resume != null && current != resume) play(resume) // != also catches a changed url or header on the same key
+            launch { // cancelled with loadJob; checks often so a refresh due during deep sleep runs soon after waking
+                while (true) { delay(10 * 60_000L); if (playlistStale()) refreshPlaylist()?.join() }
+            }
             val epgUrls = store.epgUrl.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: playlist.epgUrls
             epg = null
             // R4-2: keep only the playlist's channels, so the EPG caps count only guide data that can be shown.
@@ -229,6 +284,65 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         }
     }
 
+    private suspend fun fetchPlaylist(url: String) = fetch(url, PLAYLIST_MAX_BYTES, PLAYLIST_TIMEOUT_MS) { parseM3u(it.reader(Charsets.UTF_8).readText()) }
+
+    /**
+     * Shows [playlist]. [remap]: a background refresh, so the current and previous channels are swapped for their
+     * entries in the new list without interrupting playback; the new url is used on the next retry or zap.
+     */
+    private suspend fun applyPlaylist(playlist: Playlist, remap: Boolean) {
+        val gs = groupsOf(playlist.channels)
+        orders = orders + withContext(Dispatchers.IO) { gs.associate { "g:$it" to store.order("g:$it") } }
+        channels = playlist.channels
+        groups = gs
+        if (tab >= 2 + gs.size) tab = 0 // a reloaded playlist may have fewer groups
+        if (!remap) return
+        previous = previous?.let { sameChannel(playlist.channels, it) }
+        val old = current ?: return
+        val now = sameChannel(playlist.channels, old) ?: return // dropped from the playlist: keep playing what we have
+        if (now == old) return
+        current = now
+        store.lastChannel = now.key
+        // the retries gave up: the fresh url may work, so try it once more
+        if (started && player.playbackState == Player.STATE_IDLE && retryJob?.isActive != true) { attempts = 0; startPlayback(now) }
+    }
+
+    private fun playlistStale() = playlistAt > 0 && SystemClock.elapsedRealtime() - playlistAt >= PLAYLIST_REFRESH_MS
+
+    /** Fetches the playlist again in the background; a failure keeps the list on screen. Returns the running job. */
+    fun refreshPlaylist(): Job? {
+        if (refreshJob?.isActive == true) return refreshJob
+        val url = store.playlistUrl
+        if (url.isEmpty() || channels.isEmpty()) return null
+        refreshJob = scope.launch {
+            val pl = load { fetchPlaylist(url) }.getOrNull() ?: return@launch
+            if (url != store.playlistUrl) return@launch // Settings changed it meanwhile; reload() owns that one
+            playlistAt = SystemClock.elapsedRealtime()
+            applyPlaylist(pl, remap = true)
+        }
+        return refreshJob
+    }
+
+    /** Starts the phone-input page (Settings open on a TV); [remoteUrl] becomes the address in the QR code. */
+    fun startRemote() {
+        if (!isTv || remote != null) return
+        val r = RemoteInput(current = { store.playlistUrl to store.epgUrl }) { p, e ->
+            scope.launch { // called on the server thread
+                if (remote == null) return@launch // Settings closed while the phone was sending
+                store.playlistUrl = p; store.epgUrl = e
+                overlay = Overlay.None // closing Settings stops the server
+                reload()
+            }
+        }
+        remote = r
+        scope.launch {
+            val url = withContext(Dispatchers.IO) { r.start() }
+            if (remote === r) remoteUrl = url else r.stop() // stopped before it was up
+        }
+    }
+
+    fun stopRemote() { remote?.stop(); remote = null; remoteUrl = null }
+
     /** runCatching that still lets a real cancellation (M5) through; fetch reports a timeout as an IOException. */
     private suspend fun <T> load(block: suspend () -> T): Result<T> = try {
         Result.success(block())
@@ -239,7 +353,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         Result.failure(e)
     }
 
-    fun release() { player.release(); images.shutdown() } // R3-3
+    fun release() { stopRemote(); player.release(); images.shutdown() } // R3-3
 }
 
 private var logoCache: DiskCache? = null

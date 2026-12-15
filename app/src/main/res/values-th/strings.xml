@@ -33,4 +33,8 @@
     <string name="audio_label">เสียง</string>
     <string name="unknown">ไม่ทราบ</string>
     <string name="cleartext_credentials_warning">คำเตือน: URL แบบ http:// นี้มีชื่อผู้ใช้ รหัสผ่าน หรือโทเค็น ซึ่งส่งแบบไม่เข้ารหัส คนในเครือข่ายเดียวกันอ่านได้ ถ้าผู้ให้บริการรองรับ ให้ใช้ https:// แทน</string>
+    <string name="reconnecting">สัญญาณหลุด กำลังเชื่อมต่อใหม่ (%1$d/%2$d)…</string>
+    <string name="previous_channel">ช่องก่อนหน้า</string>
+    <string name="phone_input">สแกนด้วยมือถือเพื่อใส่ URL จากมือถือ</string>
+    <string name="phone_input_unavailable">ต่อทีวีกับ Wi-Fi หรือสาย LAN ก่อน จึงจะใส่ URL จากมือถือได้</string>
 </resources>

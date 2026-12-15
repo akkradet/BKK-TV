@@ -58,3 +58,25 @@ fun qualityFromHeight(height: Int): String? = when {
 fun qualityOf(ch: Channel, heights: Map<String, Int>): String? = qualityFromHeight(heights[ch.key] ?: 0) ?: qualityFromName(ch.name)
 
 fun Set<String>.toggled(key: String): Set<String> = if (key in this) this - key else this + key
+
+/** Seconds to wait before each automatic reconnect; after the last one the user retries with OK. */
+private val RETRY_DELAYS_S = longArrayOf(1, 2, 4, 8, 15, 30, 30, 30)
+val RETRY_ATTEMPTS = RETRY_DELAYS_S.size
+
+/** Delay before reconnect [attempt] (1-based), or null when automatic retries are used up. */
+fun retryDelayMs(attempt: Int): Long? = RETRY_DELAYS_S.getOrNull(attempt - 1)?.times(1000)
+
+/**
+ * Media3 error codes below 4000 are network, timeout and manifest-parsing failures, which a live stream recovers from.
+ * Decoder (4xxx), audio sink (5xxx), DRM (6xxx) and video-processing (7xxx) errors repeat on every attempt, so they are not retried.
+ */
+fun isRetryable(errorCode: Int): Boolean = errorCode < 4000
+
+/**
+ * The channel in a refreshed playlist that stands for [old]: same key, else same tvg-id, else same name.
+ * A playlist with a fresh token in each url changes every key, so the fallbacks keep the current channel playing.
+ */
+fun sameChannel(channels: List<Channel>, old: Channel): Channel? =
+    channels.firstOrNull { it.key == old.key }
+        ?: old.tvgId?.let { id -> channels.firstOrNull { it.tvgId.equals(id, ignoreCase = true) } }
+        ?: channels.firstOrNull { it.name.trim().equals(old.name.trim(), ignoreCase = true) }

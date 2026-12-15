@@ -32,6 +32,7 @@ const val EPG_MAX_BYTES = 150L * 1024 * 1024
 const val PLAYLIST_TIMEOUT_MS = 60_000L
 const val EPG_TIMEOUT_MS = 300_000L
 const val EPG_REFRESH_MS = 12 * 3600_000L
+const val PLAYLIST_REFRESH_MS = 2 * 3600_000L // stream urls often carry tokens that expire within hours
 
 private val CREDENTIAL_PARAMS = setOf(
     "username", "user", "password", "pass", "passwd", "pwd", "secret", "pin",
