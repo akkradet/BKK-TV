@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
@@ -143,7 +145,7 @@ internal fun Modifier.tvTextField(isTv: Boolean, fm: FocusManager): Modifier {
 internal fun KeyEvent.isOk() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 private val DIGITS = listOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 private val NUMPAD = listOf(Key.NumPad0, Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5, Key.NumPad6, Key.NumPad7, Key.NumPad8, Key.NumPad9)
-private fun KeyEvent.digit(): Int? = DIGITS.indexOf(key).takeIf { it >= 0 } ?: NUMPAD.indexOf(key).takeIf { it >= 0 }
+internal fun KeyEvent.digit(): Int? = DIGITS.indexOf(key).takeIf { it >= 0 } ?: NUMPAD.indexOf(key).takeIf { it >= 0 }
 
 @Composable
 fun TvApp(s: TvState) {
@@ -170,8 +172,8 @@ fun TvApp(s: TvState) {
             .onKeyEvent { e ->
                 if (s.overlay != Overlay.None) return@onKeyEvent false
                 when {
-                    e.down(Key.DirectionUp, Key.ChannelDown) -> { s.zap(-1); s.overlay = Overlay.Info; true }
-                    e.down(Key.DirectionDown, Key.ChannelUp) -> { s.zap(1); s.overlay = Overlay.Info; true }
+                    e.down(Key.DirectionUp, Key.ChannelDown) -> { s.overlay = Overlay.Info; s.zap(-1); true } // Info first, so a PIN dialog the zap opens stays
+                    e.down(Key.DirectionDown, Key.ChannelUp) -> { s.overlay = Overlay.Info; s.zap(1); true }
                     e.down(Key.DirectionLeft) -> { s.overlay = Overlay.Sidebar; true }
                     e.down(Key.DirectionRight, Key.DirectionCenter, Key.Enter, Key.NumPadEnter) -> { s.overlay = Overlay.Info; true }
                     e.down(Key.MediaPlayPause) -> { s.togglePlay(); true }
@@ -223,6 +225,10 @@ fun TvApp(s: TvState) {
             Overlay.Search -> SearchScreen(s)
             Overlay.ChannelMenu -> ChannelMenu(s)
             Overlay.Hidden -> HiddenList(s)
+            Overlay.Pin -> PinDialog(s)
+            Overlay.Sleep -> SleepDialog(s)
+            Overlay.Playlists -> PlaylistsDialog(s)
+            Overlay.Reminder -> ReminderDialog(s)
             Overlay.None -> {}
         }
         // drawn after the overlay so the sidebar cannot hide it; not over Settings or the centred dialogs
@@ -399,6 +405,10 @@ private fun InfoBar(s: TvState) {
                 if (s.previous != null) Focusable({ s.playPrevious() }) { Label(stringResource(R.string.previous_channel), SkipPreviousIcon) }
                 Focusable({ s.overlay = Overlay.Guide }) { Label(stringResource(R.string.guide), Icons.Filled.DateRange) }
                 Focusable({ s.overlay = Overlay.Search }) { Label(stringResource(R.string.search), Icons.Filled.Search) }
+                Focusable({ s.overlay = Overlay.Sleep }) {
+                    val left = ((s.sleepAt - now) / 60_000 + 1).toInt()
+                    Label(if (s.sleepAt > 0) stringResource(R.string.sleep_left, left) else stringResource(R.string.sleep_timer), TimerIcon)
+                }
                 Focusable({ s.overlay = Overlay.Audio }) { Label(stringResource(R.string.audio), AudiotrackIcon) }
                 Focusable({ s.overlay = Overlay.Subtitles }) { Label(stringResource(R.string.subtitles), ClosedCaptionIcon) }
                 Focusable({ s.overlay = Overlay.StreamInfo }) { Label(stringResource(R.string.stream_info), Icons.Filled.Info) }
@@ -406,7 +416,7 @@ private fun InfoBar(s: TvState) {
                     val fav = ch != null && ch.key in s.favorites
                     Label(stringResource(if (fav) R.string.unfavorite else R.string.favorite), if (fav) Icons.Filled.Star else StarBorderIcon)
                 }
-                Focusable({ s.overlay = Overlay.Settings }) { Label(stringResource(R.string.settings), Icons.Filled.Settings) }
+                Focusable({ s.openSettings() }) { Label(stringResource(R.string.settings), Icons.Filled.Settings) }
             }
         }
     }
@@ -453,7 +463,7 @@ private fun Sidebar(s: TvState) {
             items(list, key = { it.key }) { ch ->
                 val isMoving = moving == ch.key
                 Focusable(
-                    onClick = { if (isMoving) s.moving = null else { s.play(ch); s.overlay = Overlay.None } },
+                    onClick = { if (isMoving) s.moving = null else s.playFrom(ch) },
                     modifier = Modifier.fillMaxWidth().then(if (ch.key == target?.key) Modifier.focusRequester(targetFocus) else Modifier),
                     onLongClick = { s.menuChannel = ch; s.overlay = Overlay.ChannelMenu },
                     onKey = { e ->
@@ -475,6 +485,7 @@ private fun Sidebar(s: TvState) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                         )
                         QualityBadge(s.quality(ch))
+                        if (s.isLocked(ch)) Icon(Icons.Filled.Lock, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
                         if (isMoving) Text("↕", color = Accent, fontSize = 20.sp)
                         else if (ch.key in s.favorites) Text("★", color = Accent, fontSize = 14.sp)
                     }
@@ -489,30 +500,40 @@ private fun SettingsScreen(s: TvState) {
     var playlist by remember { mutableStateOf(s.store.playlistUrl) }
     var epg by remember { mutableStateOf(s.store.epgUrl) }
     val first = remember { FocusRequester() }
+    val save = remember { FocusRequester() }
     val fm = LocalFocusManager.current
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     DisposableEffect(Unit) { s.startRemote(); onDispose { s.stopRemote() } } // the phone page lives only while Settings is open
     Box(Modifier.fillMaxSize().background(Color(0xF2000000)), contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(if (s.isTv) 560.dp else 640.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.width(if (s.isTv) 560.dp else 640.dp).verticalScroll(rememberScrollState()).padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 IconText(stringResource(R.string.settings), Icons.Filled.Settings, Color.White, 28.sp, FontWeight.Bold, iconSize = 30.dp)
                 OutlinedTextField(playlist, { playlist = it }, Modifier.fillMaxWidth().focusRequester(first).tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.playlist_url), Icons.AutoMirrored.Filled.List, iconSize = 16.dp) }, singleLine = true)
-                OutlinedTextField(epg, { epg = it }, Modifier.fillMaxWidth().tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.epg_url), Icons.Filled.DateRange, iconSize = 16.dp) }, singleLine = true)
+                // DOWN from the full-width field goes to Save; focus search alone picked Close, the nearer centre
+                OutlinedTextField(epg, { epg = it }, Modifier.fillMaxWidth().focusProperties { down = save }.tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.epg_url), Icons.Filled.DateRange, iconSize = 16.dp) }, singleLine = true)
                 if (exposesCredentials(playlist) || exposesCredentials(epg)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Color(0xFFFFC107), 14.sp, iconSize = 18.dp)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Focusable({
                         s.store.playlistUrl = playlist; s.store.epgUrl = epg
                         s.overlay = Overlay.None
                         s.reload()
-                    }) { Label(stringResource(R.string.reload), Icons.Filled.Refresh) }
+                    }, Modifier.focusRequester(save)) { Label(stringResource(R.string.reload), Icons.Filled.Refresh) }
                     Focusable({ s.overlay = Overlay.None }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
                 }
                 var auto by remember { mutableStateOf(s.store.autostart) }
+                val pinSet = remember(s.pinVersion) { s.store.hasPin }
+                val lockSet = remember(s.pinVersion) { s.store.lockSettings }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Focusable({ auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }) {
-                        Label((if (auto) "● " else "○ ") + stringResource(R.string.autostart))
-                    }
+                    Focusable({ s.overlay = Overlay.Playlists }) { Label(stringResource(R.string.playlists, s.profiles.size), Icons.AutoMirrored.Filled.List) }
                     Focusable({ s.overlay = Overlay.Hidden }) { Label(stringResource(R.string.hidden_items, s.hidden.size + s.hiddenGroups.size), VisibilityOffIcon) }
+                }
+                Focusable({ auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }) {
+                    Label((if (auto) "● " else "○ ") + stringResource(R.string.autostart))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Focusable({ s.startNewPin() }) { Label(stringResource(if (pinSet) R.string.pin_change else R.string.pin_set), Icons.Filled.Lock) }
+                    if (pinSet) Focusable({ s.toggleLockSettings() }) { Label((if (lockSet) "● " else "○ ") + stringResource(R.string.lock_settings)) }
+                    if (pinSet) Focusable({ s.removePin() }) { Label(stringResource(R.string.pin_remove)) }
                 }
                 if (auto && s.needsOverlayPermission()) Text(stringResource(R.string.autostart_permission), color = Color(0xFFFFC107), fontSize = 13.sp)
             }

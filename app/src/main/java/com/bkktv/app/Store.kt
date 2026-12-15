@@ -1,53 +1,98 @@
 package com.bkktv.app
 
 import android.content.Context
+import java.security.SecureRandom
 
-/** SharedPreferences-backed settings, favorites and per-category channel order (keyed by channel url). */
+/**
+ * SharedPreferences-backed settings. Everything about one playlist (urls, favorites, order, recent, hidden, locks,
+ * reminders, badges) lives under that playlist's [profileKey]; profile 0 keeps the original un-prefixed keys, so data
+ * saved before there were several playlists stays where it was. Autostart and the PIN are app-wide.
+ */
 class Store(ctx: Context) {
     private val p = ctx.getSharedPreferences("bkktv", Context.MODE_PRIVATE)
 
-    var playlistUrl: String
-        get() = p.getString("playlist", "").orEmpty()
-        set(v) = p.edit().putString("playlist", v.trim()).apply()
-    var epgUrl: String
-        get() = p.getString("epg", "").orEmpty()
-        set(v) = p.edit().putString("epg", v.trim()).apply()
-    var lastChannel: String
-        get() = p.getString("last", "").orEmpty()
-        set(v) = p.edit().putString("last", v).apply()
+    /** The playlist in use. */
+    var active: Int
+        get() = p.getInt("active", 0)
+        set(v) = p.edit().putInt("active", v).apply()
+    private fun k(name: String) = profileKey(active, name)
 
-    fun favorites(): Set<String> = p.getString("fav", "").orEmpty().lines().filter { it.isNotEmpty() }.toSet()
-    fun saveFavorites(s: Set<String>) = p.edit().putString("fav", s.joinToString("\n")).apply()
+    fun profiles(): List<Profile> = parseProfiles(p.getString("profiles", "").orEmpty())
+    fun saveProfiles(l: List<Profile>) = p.edit().putString("profiles", formatProfiles(l)).apply()
+    fun playlistUrlOf(id: Int): String = p.getString(profileKey(id, "playlist"), "").orEmpty()
+
+    /** Drops every key of playlist [id]. Playlist 0's keys have no prefix, so they are listed by name. */
+    fun deleteProfileData(id: Int) {
+        val gone: (String) -> Boolean = if (id == 0) { key -> key in PROFILE_KEYS || key.startsWith("order_") }
+            else { key -> key.startsWith(profileKey(id, "")) }
+        p.edit().apply { p.all.keys.filter(gone).forEach { remove(it) } }.apply()
+    }
+
+    private companion object {
+        val PROFILE_KEYS = setOf("playlist", "epg", "last", "fav", "heights", "ids", "recent", "hidden", "hidden_groups", "locked_groups", "reminders")
+    }
+
+    var playlistUrl: String
+        get() = p.getString(k("playlist"), "").orEmpty()
+        set(v) = p.edit().putString(k("playlist"), v.trim()).apply()
+    var epgUrl: String
+        get() = p.getString(k("epg"), "").orEmpty()
+        set(v) = p.edit().putString(k("epg"), v.trim()).apply()
+    var lastChannel: String
+        get() = p.getString(k("last"), "").orEmpty()
+        set(v) = p.edit().putString(k("last"), v).apply()
+
+    fun favorites(): Set<String> = lines("fav").toSet()
+    fun saveFavorites(s: Set<String>) = putLines("fav", s)
 
     /** Top video height per channel key, one "height<TAB>key" per line. */
-    fun heights(): Map<String, Int> = p.getString("heights", "").orEmpty().lines().mapNotNull { l ->
+    fun heights(): Map<String, Int> = lines("heights").mapNotNull { l ->
         val t = l.indexOf('\t'); l.substring(0, maxOf(t, 0)).toIntOrNull()?.let { l.substring(t + 1) to it }
     }.toMap()
-    fun saveHeights(m: Map<String, Int>) = p.edit().putString("heights", m.entries.joinToString("\n") { "${it.value}\t${it.key}" }).apply()
+    fun saveHeights(m: Map<String, Int>) = putLines("heights", m.entries.map { "${it.value}\t${it.key}" })
 
     /** tvg-id and name per saved channel key, one "key<TAB>tvg-id<TAB>name" per line. */
-    fun channelIds(): Map<String, ChannelId> = p.getString("ids", "").orEmpty().lines().mapNotNull { l ->
+    fun channelIds(): Map<String, ChannelId> = lines("ids").mapNotNull { l ->
         val f = l.split('\t')
         if (f.size == 3) f[0] to ChannelId(f[1].ifEmpty { null }, f[2]) else null
     }.toMap()
-    fun saveChannelIds(m: Map<String, ChannelId>) = p.edit().putString("ids", m.entries.joinToString("\n") { (k, v) ->
-        listOf(k, v.tvgId.orEmpty(), v.name).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
-    }).apply()
+    fun saveChannelIds(m: Map<String, ChannelId>) = putLines("ids", m.entries.map { (key, v) -> fields(key, v.tvgId.orEmpty(), v.name) })
 
     /** Channel keys, newest first (the Recent tab). */
     fun recent(): List<String> = lines("recent")
-    fun saveRecent(l: List<String>) = p.edit().putString("recent", l.joinToString("\n")).apply()
+    fun saveRecent(l: List<String>) = putLines("recent", l)
     fun hidden(): Set<String> = lines("hidden").toSet()
-    fun saveHidden(s: Set<String>) = p.edit().putString("hidden", s.joinToString("\n")).apply()
+    fun saveHidden(s: Set<String>) = putLines("hidden", s)
     fun hiddenGroups(): Set<String> = lines("hidden_groups").toSet()
-    fun saveHiddenGroups(s: Set<String>) = p.edit().putString("hidden_groups", s.joinToString("\n")).apply()
-    private fun lines(key: String) = p.getString(key, "").orEmpty().lines().filter { it.isNotEmpty() }
+    fun saveHiddenGroups(s: Set<String>) = putLines("hidden_groups", s)
+    fun lockedGroups(): Set<String> = lines("locked_groups").toSet()
+    fun saveLockedGroups(s: Set<String>) = putLines("locked_groups", s)
+    fun reminders(): List<Reminder> = parseReminders(lines("reminders"))
+    fun saveReminders(l: List<Reminder>) = putLines("reminders", formatReminders(l))
+
+    fun order(category: String): List<String> = lines("order_$category")
+    fun saveOrder(category: String, urls: List<String>) = putLines("order_$category", urls)
+
+    private fun lines(key: String) = p.getString(k(key), "").orEmpty().lines().filter { it.isNotEmpty() }
+    private fun putLines(key: String, l: Collection<String>) = p.edit().putString(k(key), l.joinToString("\n")).apply()
 
     /** Open the app when the TV starts ([BootReceiver]). */
     var autostart: Boolean
         get() = p.getBoolean("autostart", false)
         set(v) = p.edit().putBoolean("autostart", v).apply()
 
-    fun order(category: String): List<String> = p.getString("order_$category", "").orEmpty().lines().filter { it.isNotEmpty() }
-    fun saveOrder(category: String, urls: List<String>) = p.edit().putString("order_$category", urls.joinToString("\n")).apply()
+    val hasPin get() = p.getString("pin_hash", "").orEmpty().isNotEmpty()
+    fun checkPin(pin: String) = hasPin && pinHash(pin, p.getString("pin_salt", "").orEmpty()) == p.getString("pin_hash", "")
+
+    /** Sets the 4-digit PIN, or removes it (and the Settings lock) with null. Stored salted and hashed. */
+    fun setPin(pin: String?) {
+        if (pin == null) { p.edit().remove("pin_hash").remove("pin_salt").putBoolean("lock_settings", false).apply(); return }
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        p.edit().putString("pin_salt", salt).putString("pin_hash", pinHash(pin, salt)).apply()
+    }
+
+    /** Settings (and with it the playlist URLs and the hidden list) asks for the PIN. */
+    var lockSettings: Boolean
+        get() = hasPin && p.getBoolean("lock_settings", false)
+        set(v) = p.edit().putBoolean("lock_settings", v).apply()
 }

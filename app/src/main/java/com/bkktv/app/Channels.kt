@@ -152,3 +152,55 @@ fun searchChannels(channels: List<Channel>, query: String): List<Channel> {
     val n = q.toIntOrNull()
     return channels.filter { (n != null && it.number == n) || it.name.contains(q, ignoreCase = true) }
 }
+
+/** One saved playlist; [name] may be empty, then the UI names it after the playlist's host. */
+data class Profile(val id: Int, val name: String)
+
+/** The preference key [name] of playlist [id]; playlist 0 uses the bare name (data from before several playlists). */
+fun profileKey(id: Int, name: String) = if (id == 0) name else "p$id.$name"
+
+/** "id<TAB>name" lines to profiles, by id; nothing saved yet means the one original playlist, 0. */
+fun parseProfiles(s: String): List<Profile> {
+    val l = s.lines().mapNotNull { line ->
+        val id = line.substringBefore('\t').toIntOrNull() ?: return@mapNotNull null
+        Profile(id, line.substringAfter('\t', ""))
+    }.distinctBy { it.id }.sortedBy { it.id }
+    return l.ifEmpty { listOf(Profile(0, "")) }
+}
+
+fun formatProfiles(l: List<Profile>) = l.joinToString("\n") { fields(it.id.toString(), it.name) }
+
+fun nextProfileId(l: List<Profile>) = (l.maxOfOrNull { it.id } ?: 0) + 1
+
+/** Tab-separated fields; tabs and newlines inside a field become spaces. */
+fun fields(vararg f: String) = f.joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
+
+/** A programme the user asked to be told about: the channel key, its start and what to show in the reminder. */
+data class Reminder(val key: String, val start: Long, val title: String, val channel: String)
+
+fun parseReminders(lines: List<String>): List<Reminder> = lines.mapNotNull { l ->
+    val f = l.split('\t')
+    val start = f.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+    if (f.size == 4) Reminder(f[1], start, f[2], f[3]) else null
+}
+
+fun formatReminders(l: List<Reminder>) = l.map { fields(it.start.toString(), it.key, it.title, it.channel) }
+
+const val REMINDER_LEAD_MS = 60_000L // shown a minute before the start
+const val REMINDER_LATE_MS = 10 * 60_000L // and still up to 10 minutes after it, e.g. if the app was opened late
+
+/** The reminders to show at [now]: from a minute before the start to 10 minutes after it. */
+fun dueReminders(l: List<Reminder>, now: Long) = l.filter { now >= it.start - REMINDER_LEAD_MS && now < it.start + REMINDER_LATE_MS }
+
+/** Reminders not yet too late to show. */
+fun liveReminders(l: List<Reminder>, now: Long) = l.filter { now < it.start + REMINDER_LATE_MS }
+
+/** A reminder for ([key], [start]) is added, or removed if there was one. */
+fun toggledReminder(l: List<Reminder>, r: Reminder): List<Reminder> =
+    if (l.any { it.key == r.key && it.start == r.start }) l.filterNot { it.key == r.key && it.start == r.start } else (l + r).sortedBy { it.start }
+
+fun isPin(s: String) = s.length == 4 && s.all { it in '0'..'9' }
+
+/** SHA-256 of salt and PIN, hex. A 4-digit PIN is a lock for children, not a secret: hashing keeps it out of plain prefs. */
+fun pinHash(pin: String, salt: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest("$salt:$pin".toByteArray()).joinToString("") { "%02x".format(it) }

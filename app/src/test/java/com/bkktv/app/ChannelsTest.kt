@@ -198,4 +198,36 @@ class ChannelsTest {
         assertEquals(listOf("c"), keys(searchChannels(chs, "3")))
         assertEquals(emptyList<String>(), keys(searchChannels(chs, "  ")))
     }
+
+    @Test fun profiles_keep_playlist_zero_first_and_unprefixed() {
+        assertEquals(listOf(Profile(0, "")), parseProfiles(""))
+        val l = parseProfiles("3\tSports\n0\tHome\njunk\n3\tdup")
+        assertEquals(listOf(Profile(0, "Home"), Profile(3, "Sports")), l)
+        assertEquals(l, parseProfiles(formatProfiles(l)))
+        assertEquals(4, nextProfileId(l))
+        assertEquals(listOf(Profile(3, "Sports")), parseProfiles("3\tSports")) // playlist 0 was deleted
+        assertEquals("fav", profileKey(0, "fav"))
+        assertEquals("p3.fav", profileKey(3, "fav"))
+    }
+
+    @Test fun reminders_round_trip_and_fall_due_in_their_window() {
+        val r = Reminder("http://h/a?x=1", 1_000_000L, "News\tat 8", "A")
+        val back = parseReminders(formatReminders(listOf(r)))
+        assertEquals(listOf(r.copy(title = "News at 8")), back)
+        assertEquals(emptyList<Reminder>(), dueReminders(listOf(r), 1_000_000L - REMINDER_LEAD_MS - 1))
+        assertEquals(listOf(r), dueReminders(listOf(r), 1_000_000L - REMINDER_LEAD_MS))
+        assertEquals(emptyList<Reminder>(), dueReminders(listOf(r), 1_000_000L + REMINDER_LATE_MS))
+        assertEquals(emptyList<Reminder>(), liveReminders(listOf(r), 1_000_000L + REMINDER_LATE_MS))
+        val two = toggledReminder(listOf(r), r.copy(start = 5L))
+        assertEquals(listOf(5L, 1_000_000L), two.map { it.start })
+        assertEquals(listOf(5L), toggledReminder(two, r).map { it.start })
+    }
+
+    @Test fun pin_rules() {
+        assertEquals(true, isPin("0042"))
+        assertEquals(false, isPin("042"))
+        assertEquals(false, isPin("12a4"))
+        assertEquals(pinHash("1234", "s"), pinHash("1234", "s"))
+        assertEquals(false, pinHash("1234", "s") == pinHash("1234", "t"))
+    }
 }

@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
@@ -37,7 +38,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden }
+enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder }
+
+enum class PinMode { Verify, New, Confirm }
 
 class TvState(private val ctx: Context, val store: Store, private val scope: CoroutineScope) {
     val player: ExoPlayer = ExoPlayer.Builder(ctx).build().apply {
@@ -73,6 +76,20 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var hidden by mutableStateOf(emptySet<String>()) // channel keys left out of every list
     var hiddenGroups by mutableStateOf(emptySet<String>())
     var menuChannel by mutableStateOf<Channel?>(null) // the channel the long-press menu is for
+    var profiles by mutableStateOf(listOf(Profile(0, ""))) // saved playlists
+    var lockedGroups by mutableStateOf(emptySet<String>()) // groups that need the PIN
+    var unlocked by mutableStateOf(false) // the PIN was given since the app was last in the foreground
+    var pinMode by mutableStateOf(PinMode.Verify)
+    var pinVersion by mutableIntStateOf(0) // bumped when the PIN or the Settings lock changes, so Settings re-reads them
+    private var pinAction: (() -> Unit)? = null
+    private var newPin = ""
+    private var pinFails = 0
+    private var pinBlockedUntil = 0L
+    var sleepAt by mutableLongStateOf(0L) // wall-clock time the sleep timer stops playback; 0 = off
+    private var sleepJob: Job? = null
+    var reminders by mutableStateOf(emptyList<Reminder>())
+    var dueReminder by mutableStateOf<Reminder?>(null)
+    private var reminderJob: Job? = null
     var moving by mutableStateOf<String?>(null) // channel key being reordered in the sidebar
     var digits by mutableStateOf("") // channel number being typed
     private var channelIds = emptyMap<String, ChannelId>() // tvg-id and name of each saved key, see carryOverKeys
@@ -130,7 +147,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             digits.isNotEmpty() -> cancelDigits()
             moving != null -> moving = null
             overlay == Overlay.ChannelMenu -> overlay = Overlay.Sidebar
-            overlay == Overlay.Hidden -> overlay = Overlay.Settings
+            overlay == Overlay.Hidden || overlay == Overlay.Playlists -> overlay = Overlay.Settings
+            overlay == Overlay.Pin -> { pinAction = null; newPin = ""; overlay = if (pinMode == PinMode.Verify) Overlay.None else Overlay.Settings }
+            overlay == Overlay.Reminder -> dismissReminder()
             else -> overlay = Overlay.None
         }
     }
@@ -140,6 +159,135 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     // group tab indices shift when a group is hidden or shown, so go back to All
     fun hideGroup(g: String) { hiddenGroups = hiddenGroups + g; store.saveHiddenGroups(hiddenGroups); if (tab >= TAB_GROUPS) tab = TAB_ALL }
     fun unhideGroup(g: String) { hiddenGroups = hiddenGroups - g; store.saveHiddenGroups(hiddenGroups); if (tab >= TAB_GROUPS) tab = TAB_ALL }
+
+    fun isLocked(ch: Channel) = ch.group != null && ch.group in lockedGroups && store.hasPin
+
+    /** Runs [action] now if no PIN is set or it was given already, else after the PIN dialog. */
+    fun requirePin(action: () -> Unit) {
+        if (!store.hasPin || unlocked) { action(); return }
+        pinMode = PinMode.Verify; pinAction = action; overlay = Overlay.Pin
+    }
+
+    fun openSettings() { if (store.lockSettings) requirePin { overlay = Overlay.Settings } else overlay = Overlay.Settings }
+
+    /** Set or change the PIN; changing needs the current one first. */
+    fun startNewPin() { requirePin { newPin = ""; pinMode = PinMode.New; overlay = Overlay.Pin } }
+    fun removePin() { requirePin { store.setPin(null); pinVersion++; overlay = Overlay.Settings } }
+    fun toggleLockSettings() { requirePin { store.lockSettings = !store.lockSettings; pinVersion++; overlay = Overlay.Settings } }
+
+    /** A finished 4-digit entry; returns an error message id, or null when the dialog moves on. */
+    fun submitPin(pin: String): Int? {
+        val now = SystemClock.elapsedRealtime()
+        return when (pinMode) {
+            PinMode.Verify -> when {
+                now < pinBlockedUntil -> R.string.pin_wait
+                store.checkPin(pin) -> {
+                    pinFails = 0; unlocked = true
+                    val a = pinAction; pinAction = null
+                    overlay = Overlay.None
+                    a?.invoke()
+                    null
+                }
+                else -> { if (++pinFails >= 5) { pinFails = 0; pinBlockedUntil = now + 30_000 }; R.string.pin_wrong } // a guessing child waits
+            }
+            PinMode.New -> { newPin = pin; pinMode = PinMode.Confirm; null }
+            PinMode.Confirm -> if (pin == newPin) {
+                store.setPin(pin); newPin = ""; unlocked = true; pinVersion++; overlay = Overlay.Settings; null
+            } else { newPin = ""; pinMode = PinMode.New; R.string.pin_mismatch }
+        }
+    }
+
+    fun toggleGroupLock(g: String) {
+        if (!store.hasPin) { overlay = Overlay.Sidebar; message = ctx.getString(R.string.pin_first); scope.launch { delay(3000); message = null }; return }
+        requirePin {
+            lockedGroups = if (g in lockedGroups) lockedGroups - g else lockedGroups + g
+            store.saveLockedGroups(lockedGroups)
+            overlay = Overlay.Sidebar
+        }
+    }
+
+    /** Stops playback after [minutes]; 0 turns the timer off. */
+    fun setSleep(minutes: Int) {
+        sleepJob?.cancel()
+        if (minutes <= 0) { sleepAt = 0; return }
+        sleepAt = System.currentTimeMillis() + minutes * 60_000L
+        sleepJob = scope.launch {
+            delay(minutes * 60_000L)
+            sleepAt = 0
+            player.pause()
+            message = ctx.getString(R.string.sleep_done)
+        }
+    }
+
+    fun hasReminder(ch: Channel, p: Programme) = reminders.any { it.key == ch.key && it.start == p.start }
+
+    /** Adds or removes a reminder for [p]; true when there is one now. */
+    fun toggleReminder(ch: Channel, p: Programme): Boolean {
+        reminders = toggledReminder(reminders, Reminder(ch.key, p.start, p.title, "${ch.number}  ${ch.name}"))
+        store.saveReminders(reminders)
+        recordIds()
+        return hasReminder(ch, p)
+    }
+
+    /** Checks every 15 s while the app runs; a reminder that comes due opens [Overlay.Reminder] over whatever is on. */
+    private fun startReminders() {
+        if (reminderJob?.isActive == true) return
+        reminderJob = scope.launch { while (true) { checkReminders(); delay(15_000) } }
+    }
+
+    private fun checkReminders() {
+        val now = System.currentTimeMillis()
+        val live = liveReminders(reminders, now)
+        if (live.size != reminders.size) { reminders = live; store.saveReminders(live) }
+        if (!started || dueReminder != null || overlay == Overlay.Pin) return
+        val r = dueReminders(reminders, now).firstOrNull() ?: return
+        reminders = reminders - r
+        store.saveReminders(reminders)
+        dueReminder = r
+        overlay = Overlay.Reminder
+    }
+
+    fun watchReminder() {
+        val r = dueReminder ?: return
+        dueReminder = null
+        overlay = Overlay.None
+        channels.firstOrNull { it.key == r.key }?.let { play(it) }
+    }
+
+    fun dismissReminder() { dueReminder = null; if (overlay == Overlay.Reminder) overlay = Overlay.None }
+
+    /** Plays [ch] from a list or a dialog: the overlay closes first, so a PIN dialog [play] may open stays up. */
+    fun playFrom(ch: Channel) { overlay = Overlay.None; play(ch) }
+
+    fun switchProfile(id: Int) {
+        if (id == store.active) { overlay = Overlay.None; return }
+        store.active = id
+        resetForProfile()
+        reload()
+    }
+
+    fun addProfile() {
+        val id = nextProfileId(profiles)
+        profiles = profiles + Profile(id, "")
+        store.saveProfiles(profiles)
+        switchProfile(id) // an empty playlist: reload() opens Settings for its URL
+    }
+
+    fun deleteProfile(id: Int) {
+        if (id == store.active) return
+        profiles = profiles.filter { it.id != id }
+        store.saveProfiles(profiles)
+        store.deleteProfileData(id)
+    }
+
+    private fun resetForProfile() {
+        retryJob?.cancel(); attempts = 0
+        current = null; previous = null; epg = null
+        channels = emptyList(); groups = emptyList(); tab = TAB_ALL
+        player.stop(); player.clearMediaItems()
+        message = null; failed = false; frameShown = false
+        overlay = Overlay.None
+    }
 
     /** Android 10+ starts an activity from the boot broadcast only with "Display over other apps". */
     fun needsOverlayPermission() = Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(ctx)
@@ -164,7 +312,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         cancelDigits()
         if (n == null) return
         val ch = channelByNumber(channels, n)
-        if (ch != null) { play(ch); overlay = Overlay.Info; return }
+        if (ch != null) { overlay = Overlay.Info; play(ch); return } // Info first: a locked channel replaces it with the PIN dialog
         if (n == 0 && playPrevious()) return // a lone 0 is "last channel" unless the playlist has a channel 0
         val text = ctx.getString(R.string.no_channel, n)
         message = text
@@ -176,7 +324,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     /** Swaps to the channel watched before this one; false when there is none yet. */
     fun playPrevious(): Boolean {
         val p = previous ?: return false
-        play(p); overlay = Overlay.Info
+        overlay = Overlay.Info; play(p)
         return true
     }
 
@@ -223,7 +371,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
 
     /** M4: stop() frees decoders and the DRM session while hidden; playWhenReady is kept, so a user pause survives (H2). */
-    fun onStop() { started = false; retryJob?.cancel(); stopRemote(); wasLive = player.isCurrentMediaItemLive; player.stop() }
+    fun onStop() { unlocked = false; started = false; retryJob?.cancel(); stopRemote(); wasLive = player.isCurrentMediaItemLive; player.stop() }
     fun onStart() {
         started = true
         if (overlay == Overlay.Settings) startRemote()
@@ -234,6 +382,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
 
     fun play(ch: Channel, keepPrevious: Boolean = false) {
+        if (isLocked(ch) && !unlocked) { requirePin { play(ch, keepPrevious) }; return }
         if (!keepPrevious) current?.let { if (it.key != ch.key) previous = it }
         retryJob?.cancel(); attempts = 0
         message = null
@@ -320,6 +469,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             channelIds = withContext(Dispatchers.IO) { store.channelIds() }
             val (rc, hd, hg) = withContext(Dispatchers.IO) { Triple(store.recent(), store.hidden(), store.hiddenGroups()) }
             recent = rc; hidden = hd; hiddenGroups = hg
+            val (lg, rm, pf) = withContext(Dispatchers.IO) { Triple(store.lockedGroups(), store.reminders(), store.profiles()) }
+            lockedGroups = lg; reminders = rm; profiles = pf
+            startReminders()
             if (url.isEmpty()) { message = ctx.getString(R.string.no_playlist); overlay = Overlay.Settings; return@launch }
             val pl = load { fetchPlaylist(url) }
             pl.onFailure { message = ctx.getString(R.string.load_error, it.message ?: it.javaClass.simpleName); return@launch }
@@ -410,7 +562,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     /** Channel keys are urls, so a rotated token would drop favorites, custom order, badges and the last channel. */
     private fun carryOverKeys(chs: List<Channel>) {
         val last = store.lastChannel
-        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + recent + hidden + last, chs, channelIds)
+        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + recent + hidden + reminders.map { it.key } + last, chs, channelIds)
         fun k(x: String) = m[x] ?: x
         if (m.isNotEmpty()) {
             favorites = favorites.mapTo(HashSet(), ::k)
@@ -420,6 +572,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             store.saveHeights(heights)
             recent = recent.map(::k).distinct(); store.saveRecent(recent)
             hidden = hidden.mapTo(HashSet(), ::k); store.saveHidden(hidden)
+            reminders = reminders.map { it.copy(key = k(it.key)) }; store.saveReminders(reminders)
             m[last]?.let { store.lastChannel = it }
         }
         recordIds()
@@ -427,7 +580,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     /** Keeps the tvg-id and name of every saved key, so [carryOverKeys] can follow a token in the url path. */
     private fun recordIds() {
-        val saved = favorites + orders.values.flatten() + heights.keys + recent + hidden + store.lastChannel
+        val saved = favorites + orders.values.flatten() + heights.keys + recent + hidden + reminders.map { it.key } + store.lastChannel
         val present = channels.associateBy { it.key }
         val ids = channelIds.filterKeys { it in saved && it !in present } + // saved keys the playlist lacks right now
             saved.mapNotNull { k -> present[k]?.let { k to ChannelId(it.tvgId, it.name) } }

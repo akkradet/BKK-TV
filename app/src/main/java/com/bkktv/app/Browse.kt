@@ -25,7 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,6 +94,8 @@ internal fun GuideScreen(s: TvState) {
     var winStart by remember { mutableLongStateOf(floorHalfHour(now) - HOUR / 2) }
     val winEnd = winStart + GUIDE_WINDOW_MS
     var focused by remember { mutableStateOf<Pair<Channel, Programme?>?>(null) }
+    var note by remember { mutableStateOf<Int?>(null) } // "reminder set" after OK on a future programme
+    LaunchedEffect(note) { if (note != null) { delay(2500); note = null } }
     var pending by remember { mutableStateOf<Pair<String, Long>?>(null) } // channel key and programme start to focus
     val state = rememberLazyListState()
     LaunchedEffect(Unit) {
@@ -126,7 +131,10 @@ internal fun GuideScreen(s: TvState) {
         Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
             // details of the focused programme
             Column(Modifier.height(92.dp)) {
-                IconText(stringResource(R.string.guide), Icons.Filled.DateRange, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    IconText(stringResource(R.string.guide), Icons.Filled.DateRange, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp)
+                    Text(note?.let { stringResource(it) } ?: stringResource(R.string.guide_hint), color = if (note != null) Accent else Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
+                }
                 val (fch, fp) = focused ?: (null to null)
                 if (fch != null) {
                     Text(
@@ -180,7 +188,11 @@ internal fun GuideScreen(s: TvState) {
                                         val fr = remember { FocusRequester() }
                                         LaunchedEffect(pending) { if (pending == ch.key to id) { runCatching { fr.requestFocus() }; pending = null } }
                                         Focusable(
-                                            onClick = { s.play(ch); s.overlay = Overlay.None },
+                                            // a programme not yet on: OK sets (or clears) a reminder instead of switching
+                                            onClick = {
+                                                if (p != null && p.start > now) note = if (s.toggleReminder(ch, p)) R.string.reminder_set else R.string.reminder_removed
+                                                else s.playFrom(ch)
+                                            },
                                             modifier = Modifier.offset(x = x(start)).width((x(stop) - x(start) - 3.dp).coerceAtLeast(4.dp)).fillMaxHeight()
                                                 .focusRequester(fr).onFocusChanged { if (it.isFocused) focused = ch to p },
                                             onKey = { e ->
@@ -192,6 +204,10 @@ internal fun GuideScreen(s: TvState) {
                                             },
                                         ) {
                                             val live = p != null && now >= p.start && now < p.stop
+                                            if (p != null && s.hasReminder(ch, p)) Icon(
+                                                Icons.Filled.Notifications, contentDescription = null, tint = Accent,
+                                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp),
+                                            )
                                             Text(
                                                 p?.title ?: stringResource(R.string.no_program),
                                                 color = if (p == null) Color.White.copy(alpha = 0.5f) else if (live) Color.White else Color.White.copy(alpha = 0.85f),
@@ -247,7 +263,7 @@ internal fun SearchScreen(s: TvState) {
             val nowLabel = stringResource(R.string.now_on)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(channels, key = { "c" + it.key }) { ch ->
-                    Focusable({ s.play(ch); s.overlay = Overlay.None }, Modifier.fillMaxWidth().then(if (ch == channels.first()) Modifier.focusRequester(firstResult) else Modifier)) {
+                    Focusable({ s.playFrom(ch) }, Modifier.fillMaxWidth().then(if (ch == channels.first()) Modifier.focusRequester(firstResult) else Modifier)) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             AsyncImage(ch.logo, null, s.images, Modifier.size(32.dp), contentScale = ContentScale.Fit)
                             Text("${ch.number}", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.width(40.dp))
@@ -258,7 +274,7 @@ internal fun SearchScreen(s: TvState) {
                 }
                 items(programmes, key = { (ch, p) -> "p" + ch.key + p.start }) { (ch, p) ->
                     val first = channels.isEmpty() && p == programmes.first().second && ch == programmes.first().first
-                    Focusable({ s.play(ch); s.overlay = Overlay.None }, Modifier.fillMaxWidth().then(if (first) Modifier.focusRequester(firstResult) else Modifier)) {
+                    Focusable({ s.playFrom(ch) }, Modifier.fillMaxWidth().then(if (first) Modifier.focusRequester(firstResult) else Modifier)) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val live = System.currentTimeMillis() >= p.start
                             Text(if (live) nowLabel else fmt.format(Date(p.start)), color = if (live) Accent else Color.White.copy(alpha = 0.7f), fontSize = 14.sp, modifier = Modifier.width(82.dp))
@@ -290,6 +306,9 @@ internal fun ChannelMenu(s: TvState) {
         Focusable({ s.hide(ch); s.overlay = Overlay.Sidebar }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.hide_channel), VisibilityOffIcon) }
         ch.group?.let { g ->
             Focusable({ s.hideGroup(g); s.overlay = Overlay.Sidebar }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.hide_group, g), FolderIcon) }
+            Focusable({ s.toggleGroupLock(g) }, Modifier.fillMaxWidth()) {
+                Label(stringResource(if (g in s.lockedGroups) R.string.unlock_group else R.string.lock_group, g), Icons.Filled.Lock)
+            }
         }
         Focusable({ s.overlay = Overlay.Sidebar }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
     }

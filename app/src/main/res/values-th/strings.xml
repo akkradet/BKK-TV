@@ -55,4 +55,32 @@
     <string name="group_label">กลุ่ม: %1$s</string>
     <string name="autostart">เปิดแอปเองเมื่อเปิดทีวี</string>
     <string name="autostart_permission">อนุญาต \"แสดงทับแอปอื่น\" ให้ BKK TV ไม่อย่างนั้น Android อาจไม่ยอมให้แอปเปิดเอง</string>
+    <string name="sleep_timer">ตั้งเวลาปิด</string>
+    <string name="sleep_left">ปิดใน %1$d นาที</string>
+    <string name="sleep_minutes">%1$d นาที</string>
+    <string name="sleep_done">ครบเวลาที่ตั้งไว้ หยุดเล่นแล้ว กด OK ที่ปุ่มเล่นเพื่อดูต่อ</string>
+    <string name="playlists">เพลย์ลิสต์ (%1$d)</string>
+    <string name="playlists_title">เพลย์ลิสต์</string>
+    <string name="playlist_n">เพลย์ลิสต์ %1$d</string>
+    <string name="add_playlist">เพิ่มเพลย์ลิสต์</string>
+    <string name="delete">ลบ</string>
+    <string name="delete_confirm">กดอีกครั้งเพื่อลบ</string>
+    <string name="pin_enter">ใส่รหัส PIN</string>
+    <string name="pin_new">ตั้งรหัส PIN 4 หลัก</string>
+    <string name="pin_confirm">ใส่รหัส PIN ใหม่อีกครั้ง</string>
+    <string name="pin_wrong">รหัสไม่ถูกต้อง</string>
+    <string name="pin_mismatch">รหัสไม่ตรงกัน ลองใหม่</string>
+    <string name="pin_wait">ใส่ผิดหลายครั้ง รอ 30 วินาที</string>
+    <string name="pin_set">ตั้งรหัส PIN</string>
+    <string name="pin_change">เปลี่ยนรหัส PIN</string>
+    <string name="pin_remove">ลบรหัส PIN</string>
+    <string name="pin_first">ตั้งรหัส PIN ในหน้าตั้งค่าก่อน</string>
+    <string name="lock_settings">ล็อกหน้าตั้งค่า</string>
+    <string name="lock_group">ล็อกหมวด %1$s</string>
+    <string name="unlock_group">ปลดล็อกหมวด %1$s</string>
+    <string name="reminder_title">ใกล้เริ่มแล้ว</string>
+    <string name="watch">ดูเลย</string>
+    <string name="reminder_set">ตั้งเตือนแล้ว</string>
+    <string name="reminder_removed">ยกเลิกการเตือนแล้ว</string>
+    <string name="guide_hint">กด OK ที่รายการที่ยังไม่ฉาย = ตั้งเตือน</string>
 </resources>
