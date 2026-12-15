@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -13,6 +15,18 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+    }
+    // Release signing comes from keystore.properties (not in git; see README "ออกเวอร์ชันใหม่"). Updates install over an
+    // older version only when both are signed with the same key, so the keystore must be kept and backed up.
+    val ks = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use(::load) } }
+    if (ks != null) signingConfigs.create("release") {
+        storeFile = file(ks.getProperty("storeFile"))
+        storePassword = ks.getProperty("storePassword")
+        keyAlias = ks.getProperty("keyAlias")
+        keyPassword = ks.getProperty("keyPassword")
+    }
+    buildTypes {
+        release { if (ks != null) signingConfig = signingConfigs.getByName("release") }
     }
     buildFeatures { compose = true }
     compileOptions {

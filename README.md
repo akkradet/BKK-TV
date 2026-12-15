@@ -121,3 +121,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | `Tv.kt`           | สถานะของแอปและตัวเล่นวิดีโอ                |
 | `Ui.kt`           | หน้าจอทั้งหมด                             |
 | `MainActivity.kt` | จุดเริ่มของแอป                            |
+
+## ออกเวอร์ชันใหม่
+
+1. แก้ `versionCode` (เพิ่มทีละ 1) และ `versionName` ใน `app/build.gradle.kts`
+2. รัน `scripts/release.sh "สิ่งที่เปลี่ยน"` สคริปต์จะรันชุดทดสอบ สร้าง APK ที่เซ็นด้วยกุญแจ release คำนวณ SHA-256 แล้วสร้าง GitHub release ที่มี APK และ `update.json`
+3. แอปที่ติดตั้งอยู่จะเห็นเวอร์ชันใหม่ในหน้าตั้งค่า > อัปเดต
+
+กุญแจ release อยู่ที่ `~/.bkktv/release.jks` และรหัสอยู่ใน `keystore.properties` (ทั้งสองไฟล์ไม่อยู่ใน git) **ต้องสำรองไว้** ถ้าหาย จะออกอัปเดตให้เครื่องที่ติดตั้งไปแล้วไม่ได้อีก ต้องถอนแอปแล้วติดตั้งใหม่ทุกเครื่อง
+

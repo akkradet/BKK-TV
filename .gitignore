@@ -7,3 +7,5 @@ local.properties
 outputs/
 CLAUDE.md
 CLAUDE.local.md
+keystore.properties
+*.jks
