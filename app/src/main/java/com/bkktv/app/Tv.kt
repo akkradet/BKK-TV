@@ -76,6 +76,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var hidden by mutableStateOf(emptySet<String>()) // channel keys left out of every list
     var hiddenGroups by mutableStateOf(emptySet<String>())
     var menuChannel by mutableStateOf<Channel?>(null) // the channel the long-press menu is for
+    var settingsSection by mutableIntStateOf(0) // the Settings section last open, kept across its sub-screens
     var profiles by mutableStateOf(listOf(Profile(0, ""))) // saved playlists
     var lockedGroups by mutableStateOf(emptySet<String>()) // groups that need the PIN
     var unlocked by mutableStateOf(false) // the PIN was given since the app was last in the foreground

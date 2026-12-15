@@ -495,49 +495,104 @@ private fun Sidebar(s: TvState) {
     }
 }
 
+private const val SEC_PLAYLIST = 0
+private const val SEC_PHONE = 1
+private const val SEC_CHANNELS = 2
+private const val SEC_PIN = 3
+private const val SEC_GENERAL = 4
+
+private val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves after z made absolute
+    "PhoneAndroid",
+    "M16 1H8C6.34 1 5 2.34 5 4v16c0 1.66 1.34 3 3 3h8c1.66 0 3-1.34 3-3V4c0-1.66-1.34-3-3-3zM14 21h-4v-1h4v1zM17.25 18H6.75V4h10.5v14z",
+)
+
+/**
+ * Settings in sections: the list on the left picks one (by focus, as on TV settings screens), its options are on the
+ * right. OK or RIGHT on a section steps into it; BACK closes Settings. The section is kept while a sub-screen
+ * (Playlists, Hidden, PIN) is open, so BACK from there lands where the user was.
+ */
 @Composable
 private fun SettingsScreen(s: TvState) {
     var playlist by remember { mutableStateOf(s.store.playlistUrl) }
     var epg by remember { mutableStateOf(s.store.epgUrl) }
-    val first = remember { FocusRequester() }
     val save = remember { FocusRequester() }
     val fm = LocalFocusManager.current
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     DisposableEffect(Unit) { s.startRemote(); onDispose { s.stopRemote() } } // the phone page lives only while Settings is open
-    Box(Modifier.fillMaxSize().background(Color(0xF2000000)), contentAlignment = Alignment.Center) {
-        Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(if (s.isTv) 560.dp else 640.dp).verticalScroll(rememberScrollState()).padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                IconText(stringResource(R.string.settings), Icons.Filled.Settings, Color.White, 28.sp, FontWeight.Bold, iconSize = 30.dp)
-                OutlinedTextField(playlist, { playlist = it }, Modifier.fillMaxWidth().focusRequester(first).tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.playlist_url), Icons.AutoMirrored.Filled.List, iconSize = 16.dp) }, singleLine = true)
-                // DOWN from the full-width field goes to Save; focus search alone picked Close, the nearer centre
-                OutlinedTextField(epg, { epg = it }, Modifier.fillMaxWidth().focusProperties { down = save }.tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.epg_url), Icons.Filled.DateRange, iconSize = 16.dp) }, singleLine = true)
-                if (exposesCredentials(playlist) || exposesCredentials(epg)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Color(0xFFFFC107), 14.sp, iconSize = 18.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Focusable({
-                        s.store.playlistUrl = playlist; s.store.epgUrl = epg
-                        s.overlay = Overlay.None
-                        s.reload()
-                    }, Modifier.focusRequester(save)) { Label(stringResource(R.string.reload), Icons.Filled.Refresh) }
-                    Focusable({ s.overlay = Overlay.None }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
+    val sections = listOfNotNull(
+        SEC_PLAYLIST to (R.string.section_playlist to Icons.AutoMirrored.Filled.List),
+        if (s.isTv) SEC_PHONE to (R.string.section_phone to PhoneIcon) else null,
+        SEC_CHANNELS to (R.string.section_channels to VisibilityOffIcon),
+        SEC_PIN to (R.string.section_pin to Icons.Filled.Lock),
+        SEC_GENERAL to (R.string.section_general to Icons.Filled.Settings),
+    )
+    val sec = s.settingsSection.takeIf { c -> sections.any { it.first == c } } ?: SEC_PLAYLIST
+    val reqs = remember { sections.associate { it.first to FocusRequester() } }
+    LaunchedEffect(Unit) { runCatching { reqs.getValue(sec).requestFocus() } }
+
+    Box(Modifier.fillMaxSize().background(Color(0xF2000000))) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 32.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Column(Modifier.width(250.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconText(stringResource(R.string.settings), Icons.Filled.Settings, Color.White, 26.sp, FontWeight.Bold, iconSize = 28.dp)
+                Spacer(Modifier.height(8.dp))
+                for ((id, label) in sections) {
+                    val (text, icon) = label
+                    Focusable(
+                        { fm.moveFocus(FocusDirection.Right) },
+                        Modifier.fillMaxWidth().focusRequester(reqs.getValue(id)).onFocusChanged { if (it.isFocused) s.settingsSection = id },
+                    ) { Label(stringResource(text), icon, color = if (id == sec) Accent else Color.White) }
                 }
-                var auto by remember { mutableStateOf(s.store.autostart) }
-                val pinSet = remember(s.pinVersion) { s.store.hasPin }
-                val lockSet = remember(s.pinVersion) { s.store.lockSettings }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Focusable({ s.overlay = Overlay.Playlists }) { Label(stringResource(R.string.playlists, s.profiles.size), Icons.AutoMirrored.Filled.List) }
-                    Focusable({ s.overlay = Overlay.Hidden }) { Label(stringResource(R.string.hidden_items, s.hidden.size + s.hiddenGroups.size), VisibilityOffIcon) }
-                }
-                Focusable({ auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }) {
-                    Label((if (auto) "● " else "○ ") + stringResource(R.string.autostart))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Focusable({ s.startNewPin() }) { Label(stringResource(if (pinSet) R.string.pin_change else R.string.pin_set), Icons.Filled.Lock) }
-                    if (pinSet) Focusable({ s.toggleLockSettings() }) { Label((if (lockSet) "● " else "○ ") + stringResource(R.string.lock_settings)) }
-                    if (pinSet) Focusable({ s.removePin() }) { Label(stringResource(R.string.pin_remove)) }
-                }
-                if (auto && s.needsOverlayPermission()) Text(stringResource(R.string.autostart_permission), color = Color(0xFFFFC107), fontSize = 13.sp)
+                Spacer(Modifier.weight(1f))
+                Focusable({ s.overlay = Overlay.None }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.close), Icons.Filled.Close) }
             }
-            if (s.isTv) PhoneInput(s.remoteUrl)
+            var inPlaylist by remember { mutableStateOf(false) } // a text field keeps LEFT for its cursor
+            var inEpg by remember { mutableStateOf(false) }
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
+                    // LEFT goes back to this section in the list, not to whichever entry lines up with the focused option
+                    .onPreviewKeyEvent { e -> e.down(Key.DirectionLeft) && !inPlaylist && !inEpg && runCatching { reqs.getValue(sec).requestFocus() }.isSuccess },
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val (title, icon) = sections.first { it.first == sec }.second
+                IconText(stringResource(title), icon, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp)
+                when (sec) {
+                    SEC_PLAYLIST -> {
+                        OutlinedTextField(playlist, { playlist = it }, Modifier.fillMaxWidth().onFocusChanged { inPlaylist = it.isFocused }.tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.playlist_url), Icons.AutoMirrored.Filled.List, iconSize = 16.dp) }, singleLine = true)
+                        // DOWN from the full-width field goes to Save, not to whatever button is nearest its centre
+                        OutlinedTextField(epg, { epg = it }, Modifier.fillMaxWidth().onFocusChanged { inEpg = it.isFocused }.focusProperties { down = save }.tvTextField(s.isTv, fm), label = { IconText(stringResource(R.string.epg_url), Icons.Filled.DateRange, iconSize = 16.dp) }, singleLine = true)
+                        if (exposesCredentials(playlist) || exposesCredentials(epg)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Color(0xFFFFC107), 14.sp, iconSize = 18.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Focusable({
+                                s.store.playlistUrl = playlist; s.store.epgUrl = epg
+                                s.overlay = Overlay.None
+                                s.reload()
+                            }, Modifier.focusRequester(save)) { Label(stringResource(R.string.reload), Icons.Filled.Refresh) }
+                            Focusable({ s.overlay = Overlay.Playlists }) { Label(stringResource(R.string.playlists, s.profiles.size), Icons.AutoMirrored.Filled.List) }
+                        }
+                    }
+                    SEC_PHONE -> PhoneInput(s.remoteUrl)
+                    SEC_CHANNELS -> {
+                        Text(stringResource(R.string.channels_hint), color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
+                        Focusable({ s.overlay = Overlay.Hidden }) { Label(stringResource(R.string.hidden_items, s.hidden.size + s.hiddenGroups.size), VisibilityOffIcon) }
+                    }
+                    SEC_PIN -> {
+                        val pinSet = remember(s.pinVersion) { s.store.hasPin }
+                        val lockSet = remember(s.pinVersion) { s.store.lockSettings }
+                        Text(stringResource(R.string.pin_hint), color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
+                        Focusable({ s.startNewPin() }) { Label(stringResource(if (pinSet) R.string.pin_change else R.string.pin_set), Icons.Filled.Lock) }
+                        if (pinSet) {
+                            Focusable({ s.toggleLockSettings() }) { Label((if (lockSet) "● " else "○ ") + stringResource(R.string.lock_settings)) }
+                            Focusable({ s.removePin() }) { Label(stringResource(R.string.pin_remove)) }
+                        }
+                    }
+                    SEC_GENERAL -> {
+                        var auto by remember { mutableStateOf(s.store.autostart) }
+                        Focusable({ auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }) {
+                            Label((if (auto) "● " else "○ ") + stringResource(R.string.autostart))
+                        }
+                        if (auto && s.needsOverlayPermission()) Text(stringResource(R.string.autostart_permission), color = Color(0xFFFFC107), fontSize = 13.sp)
+                    }
+                }
+            }
         }
     }
 }
@@ -545,7 +600,7 @@ private fun SettingsScreen(s: TvState) {
 /** QR code of the phone-input page, with its address written under it for typing by hand. */
 @Composable
 private fun PhoneInput(url: String?) {
-    Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (url == null) { Text(stringResource(R.string.phone_input_unavailable), color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp); return@Column }
         Text(stringResource(R.string.phone_input), color = Color.White, fontSize = 15.sp)
         QrCode(url, Modifier.size(200.dp))

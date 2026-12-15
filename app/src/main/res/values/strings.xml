@@ -83,4 +83,11 @@
     <string name="reminder_set">Reminder set</string>
     <string name="reminder_removed">Reminder removed</string>
     <string name="guide_hint">OK on a programme not on yet sets a reminder</string>
+    <string name="section_playlist">Playlist</string>
+    <string name="section_phone">Phone input</string>
+    <string name="section_channels">Channels and groups</string>
+    <string name="section_pin">PIN lock</string>
+    <string name="section_general">General</string>
+    <string name="channels_hint">Hold OK on a channel in the channel list to move, hide or lock it. Hidden channels and groups are listed here.</string>
+    <string name="pin_hint">A PIN locks the groups you choose, and can lock this Settings screen too.</string>
 </resources>

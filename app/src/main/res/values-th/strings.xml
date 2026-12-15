@@ -83,4 +83,11 @@
     <string name="reminder_set">ตั้งเตือนแล้ว</string>
     <string name="reminder_removed">ยกเลิกการเตือนแล้ว</string>
     <string name="guide_hint">กด OK ที่รายการที่ยังไม่ฉาย = ตั้งเตือน</string>
+    <string name="section_playlist">เพลย์ลิสต์</string>
+    <string name="section_phone">ใส่จากมือถือ</string>
+    <string name="section_channels">ช่องและหมวด</string>
+    <string name="section_pin">ล็อกด้วย PIN</string>
+    <string name="section_general">ทั่วไป</string>
+    <string name="channels_hint">กด OK ค้างที่ช่องในรายการช่อง เพื่อย้าย ซ่อน หรือล็อก ช่องและหมวดที่ซ่อนไว้ดูได้ที่นี่</string>
+    <string name="pin_hint">รหัส PIN ใช้ล็อกหมวดที่เลือก และล็อกหน้าตั้งค่านี้ได้ด้วย</string>
 </resources>
