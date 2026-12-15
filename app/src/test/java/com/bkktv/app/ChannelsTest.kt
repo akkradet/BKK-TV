@@ -136,4 +136,20 @@ class ChannelsTest {
         val now = listOf(Channel(1, "x", "u", key = "http://h/a?s=1"), Channel(2, "y", "u", key = "http://h/a?s=2"))
         assertEquals(emptyMap<String, String>(), migratedKeys(listOf("http://h/a?s=3"), now))
     }
+
+    @Test fun keys_follow_a_token_in_the_path_by_tvg_id_then_name() {
+        val now = listOf(
+            Channel(1, "One HD", "u", tvgId = "one.th", key = "http://h/hls/T2/one.m3u8"),
+            Channel(2, "Two", "u", key = "http://h/hls/T2/two.m3u8"),
+            Channel(3, "Dup", "u", key = "http://h/hls/T2/d1.m3u8"),
+            Channel(4, "Dup", "u", key = "http://h/hls/T2/d2.m3u8"),
+        )
+        val ids = mapOf(
+            "http://h/hls/T1/one.m3u8" to ChannelId("ONE.th", "renamed"),
+            "http://h/hls/T1/two.m3u8" to ChannelId(null, " two "),
+            "http://h/hls/T1/d1.m3u8" to ChannelId(null, "Dup"),
+        )
+        val m = migratedKeys(ids.keys + "http://h/hls/T1/unknown.m3u8", now, ids)
+        assertEquals(mapOf("http://h/hls/T1/one.m3u8" to "http://h/hls/T2/one.m3u8", "http://h/hls/T1/two.m3u8" to "http://h/hls/T2/two.m3u8"), m)
+    }
 }

@@ -89,14 +89,27 @@ fun stableKey(key: String): String {
     return key.substring(0, q) + if (f < 0) "" else key.substring(f)
 }
 
+/** What a saved channel key stood for, kept so the key can be found again when its whole url changes. */
+data class ChannelId(val tvgId: String?, val name: String)
+
 /**
  * Saved channel keys (favorites, order, badges, last channel) that a reloaded playlist no longer has, mapped to the
- * one channel whose key differs only in the query, e.g. a new ?token=. Keys with no match, or several, are left out.
+ * one channel that stands for each: the key without its query (a new ?token=), else, through [ids], the same tvg-id,
+ * else the same name (a token in the path). Keys with no match, or several, are left out.
  */
-fun migratedKeys(saved: Collection<String>, channels: List<Channel>): Map<String, String> {
+fun migratedKeys(saved: Collection<String>, channels: List<Channel>, ids: Map<String, ChannelId> = emptyMap()): Map<String, String> {
     val present = channels.mapTo(HashSet()) { it.key }
     val byStable = channels.groupBy { stableKey(it.key) }
+    val byTvgId by lazy { channels.filter { it.tvgId != null }.groupBy { it.tvgId!!.lowercase() } }
+    val byName by lazy { channels.groupBy { it.name.trim().lowercase() } }
     val out = HashMap<String, String>()
-    for (k in saved) if (k !in present) byStable[stableKey(k)]?.singleOrNull()?.let { out[k] = it.key }
+    for (k in saved) {
+        if (k in present) continue
+        val id = ids[k]
+        val ch = byStable[stableKey(k)]?.singleOrNull()
+            ?: id?.tvgId?.let { byTvgId[it.lowercase()]?.singleOrNull() }
+            ?: id?.let { byName[it.name.trim().lowercase()]?.singleOrNull() }
+        if (ch != null) out[k] = ch.key
+    }
     return out
 }

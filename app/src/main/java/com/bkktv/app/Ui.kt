@@ -84,12 +84,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -173,6 +175,8 @@ fun TvApp(s: TvState) {
                 }
             },
         )
+        // a channel that fails before its first frame would otherwise show the previous channel's last picture
+        if (!s.frameShown && s.message != null) Box(Modifier.fillMaxSize().background(Color.Black))
         if (s.digits.isNotEmpty()) Text(
             s.digits, color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.TopEnd).padding(32.dp).background(Panel, RoundedCornerShape(12.dp)).padding(horizontal = 24.dp, vertical = 8.dp),
@@ -241,6 +245,15 @@ fun Focusable(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         content = content,
     )
+}
+
+private val GLOW = 12.dp // how far Focusable's focus glow reaches past the button
+
+/** Lays the content out [d] wider on each side, so a clipping scroll container does not cut the focus glow. */
+private fun Modifier.bleedX(d: Dp) = layout { m, c ->
+    val e = d.roundToPx()
+    val p = m.measure(c.offset(horizontal = 2 * e))
+    layout(maxOf(p.width - 2 * e, 0), p.height) { p.place(-e, 0) }
 }
 
 /** Text button content; the icon is decorative because the text already labels the control. */
@@ -338,7 +351,7 @@ private fun InfoBar(s: TvState) {
                     }
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) { // 7 buttons do not fit a 960dp TV; focus scrolls the row
+            Row(Modifier.bleedX(GLOW).horizontalScroll(rememberScrollState()).padding(horizontal = GLOW), horizontalArrangement = Arrangement.spacedBy(12.dp)) { // 7 buttons do not fit a 960dp TV; focus scrolls the row
                 Focusable(s::togglePlay, Modifier.focusRequester(firstFocus)) {
                     if (s.paused || s.failed) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
                 }

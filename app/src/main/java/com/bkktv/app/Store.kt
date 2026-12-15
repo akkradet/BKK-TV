@@ -25,6 +25,15 @@ class Store(ctx: Context) {
     }.toMap()
     fun saveHeights(m: Map<String, Int>) = p.edit().putString("heights", m.entries.joinToString("\n") { "${it.value}\t${it.key}" }).apply()
 
+    /** tvg-id and name per saved channel key, one "key<TAB>tvg-id<TAB>name" per line. */
+    fun channelIds(): Map<String, ChannelId> = p.getString("ids", "").orEmpty().lines().mapNotNull { l ->
+        val f = l.split('\t')
+        if (f.size == 3) f[0] to ChannelId(f[1].ifEmpty { null }, f[2]) else null
+    }.toMap()
+    fun saveChannelIds(m: Map<String, ChannelId>) = p.edit().putString("ids", m.entries.joinToString("\n") { (k, v) ->
+        listOf(k, v.tvgId.orEmpty(), v.name).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
+    }).apply()
+
     fun order(category: String): List<String> = p.getString("order_$category", "").orEmpty().lines().filter { it.isNotEmpty() }
     fun saveOrder(category: String, urls: List<String>) = p.edit().putString("order_$category", urls.joinToString("\n")).apply()
 }

@@ -45,6 +45,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                 if (isPlaying) { message = null; playingSince = SystemClock.elapsedRealtime() }
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
+            override fun onRenderedFirstFrame() { frameShown = true }
             override fun onTracksChanged(tracks: Tracks) { this@TvState.tracks = tracks; rememberHeight(tracks) }
             override fun onPlayerError(error: PlaybackException) {
                 // M2: a live stream paused too long falls behind the window; rejoin the live edge
@@ -65,10 +66,12 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var tab by mutableIntStateOf(0) // 0 = all, 1 = favorites, 2.. = groups[tab - 2]
     var moving by mutableStateOf<String?>(null) // channel key being reordered in the sidebar
     var digits by mutableStateOf("") // channel number being typed
+    private var channelIds = emptyMap<String, ChannelId>() // tvg-id and name of each saved key, see carryOverKeys
     var heights by mutableStateOf(emptyMap<String, Int>()) // channel key -> top video height its stream offers
     var message by mutableStateOf<String?>(null)
     var isPlaying by mutableStateOf(false)
     var paused by mutableStateOf(false)
+    var frameShown by mutableStateOf(false) // the current channel has drawn a picture since it was picked
     var failed by mutableStateOf(false) // gave up after an error: the Play/Pause button shows Play, as the error message says
     var tracks by mutableStateOf(Tracks.EMPTY)
     private var loadJob: Job? = null
@@ -131,11 +134,12 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     /** In-memory only; [persistOrder] writes it once when move mode ends (M6). */
     fun setOrder(t: Int, keys: List<String>) { orders = orders + (category(t) to keys) }
-    fun persistOrder(t: Int) { store.saveOrder(category(t), orders[category(t)].orEmpty()) }
+    fun persistOrder(t: Int) { store.saveOrder(category(t), orders[category(t)].orEmpty()); recordIds() }
 
     fun toggleFavorite(ch: Channel) {
         favorites = favorites.toggled(ch.key)
         store.saveFavorites(favorites)
+        recordIds()
     }
 
     fun quality(ch: Channel) = qualityOf(ch, heights)
@@ -149,6 +153,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         heights = heights + (ch.key to top)
         val keep = channels.mapTo(HashSet()) { it.key }
         store.saveHeights(heights.filterKeys { it in keep }) // drop channels the playlist no longer has
+        recordIds()
     }
 
     fun zap(delta: Int) { zapTarget(list().ifEmpty { list(0) }, current?.key, delta)?.let(::play) }
@@ -188,8 +193,10 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     private fun startPlayback(ch: Channel) {
         failed = false
+        if (ch.key != current?.key) frameShown = false // a retry of the same channel keeps its last picture
         current = ch
         store.lastChannel = ch.key
+        recordIds()
         player.setMediaSource(mediaSource(ch))
         player.play() // sets playWhenReady only; nothing plays until prepare()
         if (started) player.prepare() // N2: otherwise onStart prepares
@@ -254,6 +261,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             }
             favorites = fav; orders = ord
             heights = withContext(Dispatchers.IO) { store.heights() }
+            channelIds = withContext(Dispatchers.IO) { store.channelIds() }
             if (url.isEmpty()) { message = ctx.getString(R.string.no_playlist); overlay = Overlay.Settings; return@launch }
             val pl = load { fetchPlaylist(url) }
             pl.onFailure { message = ctx.getString(R.string.load_error, it.message ?: it.javaClass.simpleName); return@launch }
@@ -310,18 +318,29 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         if (started && player.playbackState == Player.STATE_IDLE && retryJob?.isActive != true) { attempts = 0; startPlayback(now) }
     }
 
-    /** Channel keys are urls, so a rotated ?token= would drop favorites, custom order, badges and the last channel. */
+    /** Channel keys are urls, so a rotated token would drop favorites, custom order, badges and the last channel. */
     private fun carryOverKeys(chs: List<Channel>) {
         val last = store.lastChannel
-        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + last, chs)
-        if (m.isEmpty()) return
+        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + last, chs, channelIds)
         fun k(x: String) = m[x] ?: x
-        favorites = favorites.mapTo(HashSet(), ::k)
-        store.saveFavorites(favorites)
-        orders = orders.mapValues { (c, l) -> l.map(::k).distinct().also { if (it != l) store.saveOrder(c, it) } }
-        heights = heights.mapKeys { k(it.key) }
-        store.saveHeights(heights)
-        m[last]?.let { store.lastChannel = it }
+        if (m.isNotEmpty()) {
+            favorites = favorites.mapTo(HashSet(), ::k)
+            store.saveFavorites(favorites)
+            orders = orders.mapValues { (c, l) -> l.map(::k).distinct().also { if (it != l) store.saveOrder(c, it) } }
+            heights = heights.mapKeys { k(it.key) }
+            store.saveHeights(heights)
+            m[last]?.let { store.lastChannel = it }
+        }
+        recordIds()
+    }
+
+    /** Keeps the tvg-id and name of every saved key, so [carryOverKeys] can follow a token in the url path. */
+    private fun recordIds() {
+        val saved = favorites + orders.values.flatten() + heights.keys + store.lastChannel
+        val present = channels.associateBy { it.key }
+        val ids = channelIds.filterKeys { it in saved && it !in present } + // saved keys the playlist lacks right now
+            saved.mapNotNull { k -> present[k]?.let { k to ChannelId(it.tvgId, it.name) } }
+        if (ids != channelIds) { channelIds = ids; store.saveChannelIds(ids) }
     }
 
     private fun playlistStale() = playlistAt > 0 && SystemClock.elapsedRealtime() - playlistAt >= PLAYLIST_REFRESH_MS
