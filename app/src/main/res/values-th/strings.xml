@@ -15,6 +15,7 @@
     <string name="off">ปิด</string>
     <string name="close">ปิด</string>
     <string name="no_program">ไม่มีข้อมูลรายการ</string>
+    <string name="next_program">ถัดไป %1$s  %2$s</string>
     <string name="no_favorites">ยังไม่มีช่องโปรด</string>
     <string name="no_tracks">ไม่มีแทร็กให้เลือก</string>
     <string name="loading">กำลังโหลด…</string>

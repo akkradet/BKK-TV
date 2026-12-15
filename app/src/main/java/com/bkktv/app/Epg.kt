@@ -23,14 +23,17 @@ class Epg private constructor(private val parts: List<Part>) {
     val nameCount = parts.sumOf { it.idByName.size }
 
     /** Match by tvg-id first, then by channel display-name (case-insensitive); earlier files win. */
-    fun current(ch: Channel, now: Long): Programme? {
+    private fun programmes(ch: Channel): List<Programme>? {
         val tvg = ch.tvgId?.lowercase()
         val name = ch.name.trim().lowercase()
-        val list = tvg?.let { t -> parts.firstNotNullOfOrNull { it.programmes[t] } }
+        return tvg?.let { t -> parts.firstNotNullOfOrNull { it.programmes[t] } }
             ?: parts.firstNotNullOfOrNull { p -> p.idByName[name]?.let { p.programmes[it] } }
-            ?: return null
-        return list.firstOrNull { now >= it.start && now < it.stop }
     }
+
+    fun current(ch: Channel, now: Long): Programme? = programmes(ch)?.firstOrNull { now >= it.start && now < it.stop }
+
+    /** The first programme that starts after [now]; the lists are sorted by start. */
+    fun next(ch: Channel, now: Long): Programme? = programmes(ch)?.firstOrNull { it.start > now }
 
     /** L3 / Q6-1: guides from several EPG urls, each keeping its own channel ids; the earlier url wins. */
     operator fun plus(other: Epg) = Epg(parts + other.parts)

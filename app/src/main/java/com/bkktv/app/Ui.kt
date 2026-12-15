@@ -103,7 +103,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
-import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -304,13 +304,14 @@ private val StarBorderIcon = vectorIcon(
 @Composable
 private fun InfoBar(s: TvState) {
     val ch = s.current
-    val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) } // 24-hour, as Thai TV guides show it
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var activity by remember { mutableIntStateOf(0) }
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() }; while (true) { now = System.currentTimeMillis(); delay(1000) } }
     LaunchedEffect(activity) { delay(5000); if (s.overlay == Overlay.Info) s.overlay = Overlay.None }
     val prog = ch?.let { s.epg?.current(it, now) }
+    val next = ch?.let { s.epg?.next(it, now) }
 
     Box(
         Modifier.fillMaxSize()
@@ -349,6 +350,10 @@ private fun InfoBar(s: TvState) {
                         )
                         Text(fmt.format(Date(prog.stop)), color = Color.White, fontSize = 14.sp)
                     }
+                    if (next != null) Text(
+                        stringResource(R.string.next_program, fmt.format(Date(next.start)), next.title),
+                        color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             Row(Modifier.bleedX(GLOW).horizontalScroll(rememberScrollState()).padding(horizontal = GLOW), horizontalArrangement = Arrangement.spacedBy(12.dp)) { // 7 buttons do not fit a 960dp TV; focus scrolls the row

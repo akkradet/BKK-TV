@@ -204,4 +204,17 @@ class EpgTest {
         assertEquals("From A", m.current(Channel(1, "Alpha", "u"), now9)?.title)
         assertEquals("From B", m.current(Channel(2, "Bravo", "u"), now9)?.title)
     }
+
+    @Test fun next_is_the_first_programme_after_now() {
+        fun pr(start: String, stop: String, t: String) =
+            """<programme channel="a" start="$start +0000" stop="$stop +0000"><title>$t</title></programme>"""
+        val epg = xml("<tv>" + pr("20231114200000", "20231114210000", "Now") + pr("20231114210000", "20231114220000", "Then") +
+            pr("20231114220000", "20231114230000", "Later") + "</tv>")
+        val ch = Channel(1, "x", "u", tvgId = "a")
+        val at = 1_699_993_800_000L // 2023-11-14 20:30 UTC
+        assertEquals("Now", epg.current(ch, at)?.title)
+        assertEquals("Then", epg.next(ch, at)?.title)
+        assertEquals("Now", epg.next(ch, at - 3600_000L)?.title) // in a gap before the first one
+        assertNull(epg.next(ch, at + 3 * 3600_000L))
+    }
 }
