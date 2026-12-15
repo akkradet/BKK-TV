@@ -69,6 +69,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var message by mutableStateOf<String?>(null)
     var isPlaying by mutableStateOf(false)
     var paused by mutableStateOf(false)
+    var failed by mutableStateOf(false) // gave up after an error: the Play/Pause button shows Play, as the error message says
     var tracks by mutableStateOf(Tracks.EMPTY)
     private var loadJob: Job? = null
     private var wasLive = false
@@ -157,7 +158,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         val state = player.playbackState
         when {
             (state == Player.STATE_IDLE || state == Player.STATE_ENDED) && player.mediaItemCount > 0 -> {
-                message = null
+                message = null; failed = false
                 retryJob?.cancel(); attempts = 0
                 if (state == Player.STATE_ENDED) player.seekToDefaultPosition()
                 player.prepare(); player.play()
@@ -186,6 +187,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
 
     private fun startPlayback(ch: Channel) {
+        failed = false
         current = ch
         store.lastChannel = ch.key
         player.setMediaSource(mediaSource(ch))
@@ -203,7 +205,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         if (playingSince > 0 && now - playingSince > 30_000) attempts = 0 // it played a while: a new outage, not the same one
         playingSince = 0
         val wait = if (started && isRetryable(error.errorCode)) retryDelayMs(attempts + 1) else null
-        if (wait == null) { message = ctx.getString(R.string.play_error, error.errorCodeName); return }
+        if (wait == null) { failed = true; message = ctx.getString(R.string.play_error, error.errorCodeName); return }
         attempts++
         message = ctx.getString(R.string.reconnecting, attempts, RETRY_ATTEMPTS)
         val badStatus = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
@@ -295,6 +297,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         orders = orders + withContext(Dispatchers.IO) { gs.associate { "g:$it" to store.order("g:$it") } }
         channels = playlist.channels
         groups = gs
+        carryOverKeys(playlist.channels)
         if (tab >= 2 + gs.size) tab = 0 // a reloaded playlist may have fewer groups
         if (!remap) return
         previous = previous?.let { sameChannel(playlist.channels, it) }
@@ -305,6 +308,20 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         store.lastChannel = now.key
         // the retries gave up: the fresh url may work, so try it once more
         if (started && player.playbackState == Player.STATE_IDLE && retryJob?.isActive != true) { attempts = 0; startPlayback(now) }
+    }
+
+    /** Channel keys are urls, so a rotated ?token= would drop favorites, custom order, badges and the last channel. */
+    private fun carryOverKeys(chs: List<Channel>) {
+        val last = store.lastChannel
+        val m = migratedKeys(favorites + orders.values.flatten() + heights.keys + last, chs)
+        if (m.isEmpty()) return
+        fun k(x: String) = m[x] ?: x
+        favorites = favorites.mapTo(HashSet(), ::k)
+        store.saveFavorites(favorites)
+        orders = orders.mapValues { (c, l) -> l.map(::k).distinct().also { if (it != l) store.saveOrder(c, it) } }
+        heights = heights.mapKeys { k(it.key) }
+        store.saveHeights(heights)
+        m[last]?.let { store.lastChannel = it }
     }
 
     private fun playlistStale() = playlistAt > 0 && SystemClock.elapsedRealtime() - playlistAt >= PLAYLIST_REFRESH_MS

@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -234,6 +235,9 @@ fun Focusable(
                 }
             }
             .onFocusChanged { focused = it.isFocused; if (!it.isFocused) { downSeen = false; longDone = false } } // N4
+            // clickable alone cannot take focus in touch mode (after a mouse or air-mouse click), and CHANNEL_UP/DOWN do not
+            // leave touch mode, so the info bar and sidebar would get no focus and ignore the remote
+            .focusProperties { canFocus = true }
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         content = content,
     )
@@ -336,7 +340,7 @@ private fun InfoBar(s: TvState) {
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) { // 7 buttons do not fit a 960dp TV; focus scrolls the row
                 Focusable(s::togglePlay, Modifier.focusRequester(firstFocus)) {
-                    if (s.paused) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
+                    if (s.paused || s.failed) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
                 }
                 if (s.previous != null) Focusable({ s.playPrevious() }) { Label(stringResource(R.string.previous_channel), SkipPreviousIcon) }
                 Focusable({ s.overlay = Overlay.Audio }) { Label(stringResource(R.string.audio), AudiotrackIcon) }
@@ -485,6 +489,7 @@ private fun Dialog(title: String, icon: ImageVector, content: @Composable () -> 
 private fun TrackPicker(s: TvState, type: Int) {
     val groups = s.tracks.groups.filter { it.type == type && it.isSupported }
     val disabled = s.player.trackSelectionParameters.disabledTrackTypes.contains(type)
+    val off = disabled || groups.none { it.isSelected } // ExoPlayer selects no text track by default, so subtitles start off
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     val audio = type == C.TRACK_TYPE_AUDIO
@@ -493,7 +498,7 @@ private fun TrackPicker(s: TvState, type: Int) {
             if (type == C.TRACK_TYPE_TEXT) Focusable({
                 s.player.trackSelectionParameters = s.player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, true).build()
                 s.overlay = Overlay.None
-            }, Modifier.fillMaxWidth().focusRequester(first)) { Label((if (disabled) "● " else "○ ") + stringResource(R.string.off), ClosedCaptionDisabledIcon) }
+            }, Modifier.fillMaxWidth().focusRequester(first)) { Label((if (off) "● " else "○ ") + stringResource(R.string.off), ClosedCaptionDisabledIcon) }
             if (groups.isEmpty() && type == C.TRACK_TYPE_AUDIO) Text(stringResource(R.string.no_tracks), color = Color.White)
             val focusFirstTrack = type != C.TRACK_TYPE_TEXT // text has "Off" first
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -502,7 +507,8 @@ private fun TrackPicker(s: TvState, type: Int) {
                         val f = g.getTrackFormat(i)
                         val label = listOfNotNull(
                             f.label, f.language?.let { Locale.forLanguageTag(it).displayLanguage }, f.channelCount.takeIf { it > 0 }?.let { "${it}ch" }, f.codecs,
-                        ).distinct().joinToString(" · ").ifEmpty { "#$i" }
+                        ).distinct().joinToString(" · ")
+                            .ifEmpty { if (f.sampleMimeType?.startsWith("application/cea-") == true) "CC" else "#${i + 1}" } // HLS exposes an unnamed CEA-608 track
                         val m = if (focusFirstTrack && g == groups.first() && i == 0) Modifier.focusRequester(first) else Modifier
                         Focusable({
                             s.player.trackSelectionParameters = s.player.trackSelectionParameters.buildUpon()

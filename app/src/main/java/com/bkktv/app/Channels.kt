@@ -80,3 +80,23 @@ fun sameChannel(channels: List<Channel>, old: Channel): Channel? =
     channels.firstOrNull { it.key == old.key }
         ?: old.tvgId?.let { id -> channels.firstOrNull { it.tvgId.equals(id, ignoreCase = true) } }
         ?: channels.firstOrNull { it.name.trim().equals(old.name.trim(), ignoreCase = true) }
+
+/** [key] without its url query (often a ?token= the provider rotates); a "#n" duplicate suffix after it is kept. */
+fun stableKey(key: String): String {
+    val q = key.indexOf('?')
+    if (q < 0) return key
+    val f = key.indexOf('#', q)
+    return key.substring(0, q) + if (f < 0) "" else key.substring(f)
+}
+
+/**
+ * Saved channel keys (favorites, order, badges, last channel) that a reloaded playlist no longer has, mapped to the
+ * one channel whose key differs only in the query, e.g. a new ?token=. Keys with no match, or several, are left out.
+ */
+fun migratedKeys(saved: Collection<String>, channels: List<Channel>): Map<String, String> {
+    val present = channels.mapTo(HashSet()) { it.key }
+    val byStable = channels.groupBy { stableKey(it.key) }
+    val out = HashMap<String, String>()
+    for (k in saved) if (k !in present) byStable[stableKey(k)]?.singleOrNull()?.let { out[k] = it.key }
+    return out
+}

@@ -118,4 +118,22 @@ class ChannelsTest {
         assertEquals(byName, sameChannel(listOf(byName), old))
         assertNull(sameChannel(listOf(Channel(1, "News", "http://n")), old))
     }
+
+    @Test fun stable_key_drops_only_the_query() {
+        assertEquals("http://h/a.m3u8", stableKey("http://h/a.m3u8?token=t1"))
+        assertEquals("http://h/a.m3u8#1", stableKey("http://h/a.m3u8?token=t1#1"))
+        assertEquals("http://h/a.m3u8#1", stableKey("http://h/a.m3u8#1"))
+    }
+
+    @Test fun keys_follow_a_rotated_token() {
+        val now = listOf("a", "b").mapIndexed { i, k -> Channel(i + 1, k, "http://h/$k?token=t2", key = "http://h/$k?token=t2") } +
+            Channel(3, "b2", "http://h/b?token=t2#1", key = "http://h/b?token=t2#1")
+        val m = migratedKeys(listOf("http://h/a?token=t1", "http://h/b?token=t1#1", "http://h/b?token=t2", "http://h/gone?token=t1"), now)
+        assertEquals(mapOf("http://h/a?token=t1" to "http://h/a?token=t2", "http://h/b?token=t1#1" to "http://h/b?token=t2#1"), m)
+    }
+
+    @Test fun ambiguous_keys_are_not_moved() {
+        val now = listOf(Channel(1, "x", "u", key = "http://h/a?s=1"), Channel(2, "y", "u", key = "http://h/a?s=2"))
+        assertEquals(emptyMap<String, String>(), migratedKeys(listOf("http://h/a?s=3"), now))
+    }
 }
