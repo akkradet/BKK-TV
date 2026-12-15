@@ -568,7 +568,9 @@ private fun SettingsScreen(s: TvState) {
                 for ((id, label) in sections) {
                     val (text, icon) = label
                     Focusable(
-                        { fm.moveFocus(FocusDirection.Right) },
+                        // a mouse or touch click does not move focus, so it picks the section itself; OK on the
+                        // focused (already shown) section steps into its options
+                        { if (id == sec) fm.moveFocus(FocusDirection.Right) else { s.settingsSection = id; runCatching { reqs.getValue(id).requestFocus() } } },
                         Modifier.fillMaxWidth().focusRequester(reqs.getValue(id)).onFocusChanged { if (it.isFocused) s.settingsSection = id },
                     ) { Label(stringResource(text), icon, color = if (id == sec) Accent else Color.White) }
                 }
