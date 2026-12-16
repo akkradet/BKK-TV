@@ -72,24 +72,48 @@ enum class EditField { Url, Epg, Name }
 enum class PinMode { Verify, New, Confirm }
 
 class TvState(private val ctx: Context, val store: Store, private val scope: CoroutineScope) {
-    val player: ExoPlayer = ExoPlayer.Builder(ctx).build().apply {
-        playWhenReady = true
-        addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                this@TvState.isPlaying = isPlaying
-                val now = SystemClock.elapsedRealtime()
-                if (isPlaying) { message = null; failed = false; playingSince = now } // Q6-5: also a recovery via onStart
-                else if (playingSince > 0) { lastRunMs = now - playingSince; playingSince = 0 } // Q6-7: a stall ends the run
-            }
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
-            override fun onRenderedFirstFrame() { frameShown = true }
-            override fun onTracksChanged(tracks: Tracks) { this@TvState.tracks = tracks; rememberHeight(tracks) }
-            override fun onPlayerError(error: PlaybackException) {
-                // M2: a live stream paused too long falls behind the window; rejoin the live edge
-                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { this@apply.seekToDefaultPosition(); this@apply.prepare() }
-                else onError(error)
-            }
-        })
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            this@TvState.isPlaying = isPlaying
+            val now = SystemClock.elapsedRealtime()
+            if (isPlaying) { message = null; failed = false; playingSince = now } // Q6-5: also a recovery via onStart
+            else if (playingSince > 0) { lastRunMs = now - playingSince; playingSince = 0 } // Q6-7: a stall ends the run
+        }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
+        override fun onRenderedFirstFrame() { frameShown = true }
+        override fun onTracksChanged(tracks: Tracks) { this@TvState.tracks = tracks; rememberHeight(tracks); videoFps = selectedFps(tracks) }
+        override fun onPlayerError(error: PlaybackException) {
+            // M2: a live stream paused too long falls behind the window; rejoin the live edge
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { player.seekToDefaultPosition(); player.prepare() }
+            else onError(error)
+        }
+    }
+
+    private fun newPlayer() = buildPlayer(ctx, store.decoder, store.buffer).apply { playWhenReady = true; addListener(listener) }
+
+    /** Swapped for a new one when the decoder or buffer setting changes ([rebuildPlayer]); the video view follows it. */
+    var player: ExoPlayer by mutableStateOf(newPlayer())
+        private set
+    var videoFps by mutableStateOf(0f) // frame rate of the playing video, 0 when the stream does not say (for AFR)
+    var decoderMode by mutableIntStateOf(store.decoder)
+        private set
+    var bufferMode by mutableIntStateOf(store.buffer)
+        private set
+    var afr by mutableStateOf(store.afr)
+
+    fun setDecoder(mode: Int) { if (mode != decoderMode) { decoderMode = mode; store.decoder = mode; rebuildPlayer() } }
+    fun setBuffer(mode: Int) { if (mode != bufferMode) { bufferMode = mode; store.buffer = mode; rebuildPlayer() } }
+    fun toggleAfr() { afr = !afr; store.afr = afr }
+
+    /** A new player with the current settings, carrying on with the channel, the track choices and a user pause. */
+    private fun rebuildPlayer() {
+        val old = player
+        val params = old.trackSelectionParameters
+        val playOn = old.playWhenReady
+        old.release()
+        tracks = Tracks.EMPTY
+        player = newPlayer().apply { trackSelectionParameters = params; playWhenReady = playOn }
+        current?.let { retryJob?.cancel(); attempts = 0; startPlayback(it) }
     }
 
     var overlay by mutableStateOf(Overlay.None)
@@ -130,6 +154,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         requirePin {
             store.importAll(m)
             dnsMode = store.dnsMode; AppDns.mode = dnsMode
+            afr = store.afr
+            if (store.decoder != decoderMode || store.buffer != bufferMode) { decoderMode = store.decoder; bufferMode = store.buffer; rebuildPlayer() }
             unlocked = false; pinVersion++
             resetState() // closes Settings
             reload()
@@ -496,6 +522,14 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
 
     fun quality(ch: Channel) = qualityOf(ch, heights)
+
+    /** Frame rate of the selected video track, 0 when the stream does not give one (most plain TS streams). */
+    private fun selectedFps(tracks: Tracks): Float {
+        for (g in tracks.groups) if (g.type == C.TRACK_TYPE_VIDEO && g.isSelected) for (i in 0 until g.length) {
+            if (g.isTrackSelected(i)) return g.getTrackFormat(i).frameRate.coerceAtLeast(0f)
+        }
+        return 0f
+    }
 
     /** The manifest's highest supported rendition, not the current adaptive one, so the badge does not change while bitrate ramps up. */
     private fun rememberHeight(tracks: Tracks) {

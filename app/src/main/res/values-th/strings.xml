@@ -91,6 +91,16 @@
     <string name="more">เพิ่มเติม</string>
     <string name="section_network">เครือข่าย (DNS)</string>
     <string name="section_about">เกี่ยวกับและอัปเดต</string>
+    <string name="section_player">เครื่องเล่น</string>
+    <string name="decoder_hint">ตัวถอดรหัส แบบฮาร์ดแวร์ภาพลื่นกว่าและกินไฟน้อยกว่า ถ้าบางช่องจอดำ ภาพเป็นบล็อกสีเขียว หรือกระตุก ให้ลองแบบซอฟต์แวร์</string>
+    <string name="decoder_hw">ฮาร์ดแวร์ (แนะนำ)</string>
+    <string name="decoder_sw">ซอฟต์แวร์</string>
+    <string name="buffer_hint">บัฟเฟอร์ คือปริมาณสตรีมที่โหลดไว้ล่วงหน้า</string>
+    <string name="buffer_short">สั้น (เปลี่ยนช่องเร็วขึ้น)</string>
+    <string name="buffer_normal">ปกติ</string>
+    <string name="buffer_long">ยาว (สะดุดน้อยลงเมื่อเน็ตไม่แรง)</string>
+    <string name="afr">ปรับเฟรมเรตจอตามวิดีโอ (AFR)</string>
+    <string name="afr_hint">เปลี่ยนทีวีเป็น 50 หรือ 60 Hz ให้ตรงกับแต่ละช่อง ภาพเคลื่อนไหวลื่นขึ้น จออาจดำไปครู่หนึ่งตอนเปลี่ยน ใช้ได้เฉพาะสตรีมที่บอกเฟรมเรต</string>
     <string name="dns_hint">DNS แปลงชื่อเซิร์ฟเวอร์เป็นที่อยู่ ถ้าใช้ DNS over HTTPS ผู้ให้บริการอินเทอร์เน็ตจะไม่เห็นชื่อที่แอปค้นหา และผ่านการบล็อกด้วย DNS ได้ ใช้กับเพลย์ลิสต์ ผังรายการ โลโก้ และสตรีม</string>
     <string name="dns_system">ค่าของระบบ</string>
     <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>

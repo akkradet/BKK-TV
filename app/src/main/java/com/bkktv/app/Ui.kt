@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -129,6 +130,8 @@ internal fun KeyEvent.digit(): Int? = DIGITS.indexOf(key).takeIf { it >= 0 } ?: 
 fun TvApp(s: TvState) {
     val root = remember { FocusRequester() }
     LaunchedEffect(s.overlay) { if (s.overlay == Overlay.None) runCatching { root.requestFocus() } }
+    val window = (LocalContext.current as? android.app.Activity)?.window
+    LaunchedEffect(s.afr, s.videoFps) { window?.let { if (s.afr) matchFrameRate(it, s.videoFps) else resetFrameRate(it) } }
     BackHandler(enabled = s.canGoBack()) { s.back() } // touch/gesture back; the BACK key is handled below
 
     Box(
@@ -186,6 +189,7 @@ fun TvApp(s: TvState) {
                 }
             },
             update = { v ->
+                if (v.player !== s.player) v.player = s.player // rebuilt after a decoder or buffer change
                 v.resizeMode = when (s.aspectOf(s.current)) {
                     ASPECT_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     ASPECT_STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL

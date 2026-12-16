@@ -91,6 +91,16 @@
     <string name="more">More</string>
     <string name="section_network">Network (DNS)</string>
     <string name="section_about">About and updates</string>
+    <string name="section_player">Player</string>
+    <string name="decoder_hint">Decoder. Hardware is smoother and uses less power. Try Software if a channel shows a black picture, green blocks or stutters.</string>
+    <string name="decoder_hw">Hardware (recommended)</string>
+    <string name="decoder_sw">Software</string>
+    <string name="buffer_hint">Buffer: how much of the stream is loaded ahead.</string>
+    <string name="buffer_short">Short (faster channel changes)</string>
+    <string name="buffer_normal">Normal</string>
+    <string name="buffer_long">Long (fewer pauses on a weak network)</string>
+    <string name="afr">Match frame rate (AFR)</string>
+    <string name="afr_hint">Switches the TV to 50 or 60 Hz to suit each channel, for smoother motion. The screen may go black for a moment. Works only when the stream gives its frame rate.</string>
     <string name="dns_hint">DNS turns server names into addresses. DNS over HTTPS keeps the names you look up from your internet provider and gets past DNS-based blocking. It applies to playlists, guides, logos and streams.</string>
     <string name="dns_system">System default</string>
     <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>

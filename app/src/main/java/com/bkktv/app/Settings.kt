@@ -153,6 +153,8 @@ internal fun SettingsScreen(s: TvState) {
                         var auto by remember { mutableStateOf(s.store.autostart) }
                         SettingRow(stringResource(R.string.autostart), icon = PowerIcon, on = auto) { auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }
                         if (auto && s.needsOverlayPermission()) Hint(stringResource(R.string.autostart_permission), Warn)
+                        Text(stringResource(R.string.section_player), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
+                        PlayerSection(s)
                         Text(stringResource(R.string.section_network), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
                         NetworkSection(s)
                     }

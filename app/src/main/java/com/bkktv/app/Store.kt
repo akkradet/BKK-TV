@@ -96,6 +96,21 @@ class Store(ctx: Context) {
         get() = p.getInt("dns", DNS_SYSTEM)
         set(v) = p.edit().putInt("dns", v).apply()
 
+    /** [DECODER_HW] or [DECODER_SW]; app-wide. */
+    var decoder: Int
+        get() = p.getInt("decoder", DECODER_HW)
+        set(v) = p.edit().putInt("decoder", v).apply()
+
+    /** [BUFFER_SHORT], [BUFFER_NORMAL] or [BUFFER_LONG]; app-wide. */
+    var buffer: Int
+        get() = p.getInt("buffer", BUFFER_NORMAL)
+        set(v) = p.edit().putInt("buffer", v).apply()
+
+    /** Switch the TV's refresh rate to suit each channel's frame rate. */
+    var afr: Boolean
+        get() = p.getBoolean("afr", false)
+        set(v) = p.edit().putBoolean("afr", v).apply()
+
     /** Open the app when the TV starts ([BootReceiver]). */
     var autostart: Boolean
         get() = p.getBoolean("autostart", false)

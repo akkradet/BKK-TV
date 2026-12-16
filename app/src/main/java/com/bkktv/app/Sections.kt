@@ -58,6 +58,19 @@ internal fun MoreDialog(s: TvState) {
 }
 
 @Composable
+internal fun PlayerSection(s: TvState) {
+    Hint(stringResource(R.string.decoder_hint))
+    for ((mode, label) in listOf(DECODER_HW to R.string.decoder_hw, DECODER_SW to R.string.decoder_sw)) {
+        SettingRow(stringResource(label), selected = s.decoderMode == mode) { s.setDecoder(mode) }
+    }
+    Hint(stringResource(R.string.buffer_hint))
+    for ((mode, label) in listOf(BUFFER_SHORT to R.string.buffer_short, BUFFER_NORMAL to R.string.buffer_normal, BUFFER_LONG to R.string.buffer_long)) {
+        SettingRow(stringResource(label), selected = s.bufferMode == mode) { s.setBuffer(mode) }
+    }
+    SettingRow(stringResource(R.string.afr), stringResource(R.string.afr_hint), on = s.afr) { s.toggleAfr() }
+}
+
+@Composable
 internal fun NetworkSection(s: TvState) {
     Hint(stringResource(R.string.dns_hint)) // above the rows: text after the last row cannot be scrolled to with a remote
     for ((mode, label) in listOf(DNS_SYSTEM to R.string.dns_system, DNS_CLOUDFLARE to R.string.dns_cloudflare, DNS_GOOGLE to R.string.dns_google)) {
