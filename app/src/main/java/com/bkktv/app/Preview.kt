@@ -39,6 +39,12 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.foundation.layout.Spacer
 
 internal val AspectIcon = vectorIcon( // Material "AspectRatio"
     "AspectRatio",
@@ -136,30 +142,54 @@ internal fun hasFilePicker(ctx: android.content.Context): Boolean {
     return !pkg.contains("stubs", ignoreCase = true)
 }
 
-/** What is on the channel focused in the channel list, shown beside the list. */
+/** The next programmes on [ch], for the panel beside the channel list. */
+internal fun upcomingOf(s: TvState, ch: Channel, now: Long) = s.epg?.schedule(ch)?.filter { it.start > now }?.take(5).orEmpty()
+
+/**
+ * What is on the channel focused in the channel list, beside it: the programme now and the next ones. RIGHT on the
+ * channel moves into those ([guideFocus]); OK on one sets or clears a reminder, LEFT goes back ([onBack]).
+ */
 @Composable
-internal fun ChannelPreview(s: TvState, ch: Channel, now: Long, modifier: Modifier) {
+internal fun ChannelPreview(s: TvState, ch: Channel, now: Long, guideFocus: FocusRequester, onBack: () -> Unit, modifier: Modifier) {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val prog = s.epg?.current(ch, now)
-    val next = s.epg?.next(ch, now)
-    Column(modifier.background(Panel, RoundedCornerShape(16.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val upcoming = upcomingOf(s, ch, now)
+    Column(modifier.background(ScreenColor.copy(alpha = 0.92f)).padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            AsyncImage(ch.logo, null, s.images, Modifier.size(64.dp), contentScale = ContentScale.Fit)
+            if (ch.logo != null) AsyncImage(ch.logo, null, s.images, Modifier.size(56.dp), contentScale = ContentScale.Fit)
             Column {
-                Text("${ch.number}  ${ch.name}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                ch.group?.let { Text(s.groupLabel(it), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) }
+                Text("${ch.number}  ${ch.name}", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                ch.group?.let { Text(s.groupLabel(it), color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp) }
             }
         }
-        if (prog == null) Text(stringResource(R.string.no_program), color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp)
+        if (prog == null) Text(stringResource(R.string.no_program), color = Color.White.copy(alpha = 0.65f), fontSize = 15.sp)
         else {
-            Text(prog.title, color = Color.White, fontSize = 17.sp, maxLines = 2)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(fmt.format(Date(prog.start)), color = Color.White, fontSize = 13.sp)
-                ProgressLine(prog, now, Modifier.weight(1f))
-                Text(fmt.format(Date(prog.stop)), color = Color.White, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.on_now), color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Accent, RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
+                Text("${fmt.format(Date(prog.start))} – ${fmt.format(Date(prog.stop))}", color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+            }
+            Text(prog.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+            ProgressLine(prog, now, Modifier.fillMaxWidth())
+        }
+        if (upcoming.isNotEmpty()) {
+            Text(stringResource(R.string.coming_up), color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+            CompositionLocalProvider(LocalIdleFill provides Color.Transparent) {
+                upcoming.forEachIndexed { i, p ->
+                    Focusable(
+                        { s.toggleReminder(ch, p) },
+                        Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(guideFocus) else Modifier),
+                        onKey = { e -> if (e.down(Key.DirectionLeft)) { onBack(); true } else false },
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text(fmt.format(Date(p.start)), color = accent(), fontSize = 15.sp)
+                            Text(p.title, color = fg(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (s.hasReminder(ch, p)) Icon(Icons.Filled.Notifications, stringResource(R.string.reminder_set), tint = accent(), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
         }
-        next?.let { Text(stringResource(R.string.next_program, fmt.format(Date(it.start)), it.title), color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp, maxLines = 2) }
-        Text(stringResource(R.string.preview_hint), color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp)
+        Spacer(Modifier.weight(1f))
+        if (s.isTv) Text(stringResource(if (upcoming.isEmpty()) R.string.preview_hint else R.string.preview_guide_hint), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
     }
 }

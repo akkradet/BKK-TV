@@ -461,6 +461,8 @@ private fun Sidebar(s: TvState) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     var focused by remember { mutableStateOf<Channel?>(null) } // the channel the preview beside the list shows
+    val guideFocus = remember { FocusRequester() } // its first coming programme
+    val backFocus = remember { FocusRequester() } // the channel it is for, for LEFT out of the preview
 
     // a group's own name, with the playlist it comes from on a small line under it when several are on
     val tabs = listOf(
@@ -504,6 +506,7 @@ private fun Sidebar(s: TvState) {
                 Focusable(
                     onClick = { if (isMoving) s.moving = null else s.playFrom(ch) },
                     modifier = Modifier.fillMaxWidth().then(if (ch.key == target?.key) Modifier.focusRequester(targetFocus) else Modifier)
+                        .then(if (ch.key == focused?.key) Modifier.focusRequester(backFocus) else Modifier)
                         .onFocusChanged { if (it.isFocused) focused = ch },
                     onLongClick = { s.menuChannel = ch; s.overlay = Overlay.ChannelMenu },
                     onKey = { e ->
@@ -512,7 +515,8 @@ private fun Sidebar(s: TvState) {
                                 if (e.type == KeyEventType.KeyDown) when (e.key) { Key.DirectionUp -> move(-1); Key.DirectionDown -> move(1) }
                                 true
                             }
-                            e.down(Key.DirectionRight) -> { s.overlay = Overlay.None; true }
+                            // into the coming programmes beside the list, to set a reminder; with none, RIGHT closes the list
+                            e.down(Key.DirectionRight) -> { if (upcomingOf(s, ch, now).isNotEmpty()) runCatching { guideFocus.requestFocus() } else s.overlay = Overlay.None; true }
                             e.down(Key.DirectionLeft) -> { // the selected category, not the one level with this row
                                 // a mouse wheel or touch may have scrolled it out of the rail (Q7-8); scrollToItem lays it out again
                                 scope.launch { railState.scrollToItem(maxOf(s.tab - 3, 0)); runCatching { railFocus.requestFocus() } }
@@ -529,7 +533,7 @@ private fun Sidebar(s: TvState) {
                             Text(ch.name, color = if (ch.key == s.current?.key) accent() else fg(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val prog = s.epg?.current(ch, now)
                             if (prog != null) {
-                                Text(prog.title, color = fg(0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(prog.title, color = fg(0.7f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 ProgressLine(prog, now, Modifier.fillMaxWidth().padding(top = 4.dp), 3.dp, accent(), fg(0.2f))
                             }
                         }
@@ -542,7 +546,7 @@ private fun Sidebar(s: TvState) {
             }
         }
     }
-    focused?.takeIf { moving == null }?.let { ChannelPreview(s, it, now, Modifier.padding(24.dp).widthIn(max = 460.dp)) }
+    focused?.takeIf { moving == null }?.let { ChannelPreview(s, it, now, guideFocus, { runCatching { backFocus.requestFocus() } }, Modifier.width(400.dp).fillMaxHeight()) }
     } }
 }
 
