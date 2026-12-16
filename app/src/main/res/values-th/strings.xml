@@ -103,7 +103,7 @@
     <string name="afr_hint">เปลี่ยนทีวีเป็น 50 หรือ 60 Hz ให้ตรงกับแต่ละช่อง ภาพเคลื่อนไหวลื่นขึ้น จออาจดำไปครู่หนึ่งตอนเปลี่ยน ใช้ได้เฉพาะสตรีมที่บอกเฟรมเรต</string>
     <string name="audio_language">เสียง%1$s</string>
     <string name="time_left">เหลือ %1$d นาที</string>
-    <string name="coming_up">ต่อจากนี้</string>
+    <string name="coming_up">รายการถัดไป</string>
     <string name="remote_hint">▲▼ เปลี่ยนช่อง · ◀ ▶ เลือกปุ่ม</string>
     <string name="on_now">กำลังฉาย</string>
     <string name="preview_guide_hint">▶ ไปที่ผังเพื่อตั้งเตือน · OK ดูช่องนี้ · กดค้าง เมนูช่อง</string>
