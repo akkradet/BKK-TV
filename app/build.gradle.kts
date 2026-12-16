@@ -13,8 +13,8 @@ android {
         applicationId = "com.bkktv.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.5.1"
     }
     // Release signing comes from keystore.properties (not in git; see README "ออกเวอร์ชันใหม่"). Updates install over an
     // older version only when both are signed with the same key, so the keystore must be kept and backed up.
