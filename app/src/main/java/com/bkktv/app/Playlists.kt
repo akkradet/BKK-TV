@@ -7,14 +7,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -49,6 +56,12 @@ import androidx.compose.ui.unit.sp
  * all of which show as one channel list); picking one opens its page, and "Add playlist" walks through link, check
  * and name, saving nothing until the last step.
  */
+
+internal val PlaylistIcon = vectorIcon("PlaylistPlay", "M19 9H2v2h17V9zm0-4H2v2h17V5zM2 15h13v-2H2v2zm15-2v6l5-3-5-3z") // Material "PlaylistPlay"
+internal val LinkIcon = vectorIcon( // Material "Link"
+    "Link",
+    "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zM17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z",
+)
 
 /** "tv.example.com · 88 channels", "Off" or "Could not load" under a playlist's name. */
 @Composable
@@ -90,11 +103,11 @@ internal fun PlaylistPage(s: TvState) {
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Page(s.playlistName(id), playlistSummary(s, pr)) {
         Focusable({ s.setPlaylistOn(id, !pr.enabled) }, Modifier.fillMaxWidth().focusRequester(first)) {
-            OptionRow(stringResource(R.string.playlist_on), on = pr.enabled)
+            OptionRow(stringResource(R.string.playlist_on), icon = PlaylistIcon, on = pr.enabled)
         }
-        SettingRow(stringResource(R.string.playlist_name), pr.name.ifEmpty { hostOf(url) }) { s.edit(EditField.Name) }
-        SettingRow(stringResource(R.string.playlist_url), maskUrl(url)) { s.edit(EditField.Url) }
-        SettingRow(stringResource(R.string.epg_url), maskUrl(epg).ifEmpty { stringResource(R.string.epg_from_playlist) }) { s.edit(EditField.Epg) }
+        SettingRow(stringResource(R.string.playlist_name), pr.name.ifEmpty { hostOf(url) }, Icons.Filled.Edit) { s.edit(EditField.Name) }
+        SettingRow(stringResource(R.string.playlist_url), maskUrl(url), LinkIcon) { s.edit(EditField.Url) }
+        SettingRow(stringResource(R.string.epg_url), maskUrl(epg).ifEmpty { stringResource(R.string.epg_from_playlist) }, Icons.Filled.DateRange) { s.edit(EditField.Epg) }
         if (exposesCredentials(url) || exposesCredentials(epg)) Hint(stringResource(R.string.cleartext_credentials_warning), Warn)
         s.playlistStatus[id]?.exceptionOrNull()?.let { e -> Hint(stringResource(R.string.load_error, e.message ?: e.javaClass.simpleName), Warn) }
         if (pr.enabled) SettingRow(stringResource(R.string.reload), icon = Icons.Filled.Refresh) { s.overlay = Overlay.None; s.reload() }
@@ -143,6 +156,10 @@ internal fun AddPlaylistScreen(s: TvState) {
     val steps = listOf(R.string.add_step_link, R.string.add_step_check, R.string.add_step_name)
     Page(stringResource(R.string.add_playlist), stringResource(steps[step])) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // where the steps are: done and current in the accent colour
+            Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in steps.indices) Box(Modifier.weight(1f).height(4.dp).background(if (i <= step) Accent else Color.White.copy(alpha = 0.18f), RoundedCornerShape(2.dp)))
+            }
             when (step) {
                 0 -> {
                     OutlinedTextField(
@@ -175,11 +192,13 @@ internal fun AddPlaylistScreen(s: TvState) {
             // buttons keep their fill; the page's transparent idle fill is for its option rows
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { CompositionLocalProvider(LocalIdleFill provides ButtonFill) {
                 val ready = step != 1 || found?.isSuccess == true
-                if (ready) Focusable({ next() }, Modifier.focusRequester(button)) { Label(stringResource(if (step == 2) R.string.done else R.string.next)) }
-                if (step > 0) Focusable({ step -= 1; error = null }, if (ready) Modifier else Modifier.focusRequester(button)) {
-                    Label(stringResource(if (step == 1) R.string.change_link else R.string.back))
+                if (ready) Focusable({ next() }, Modifier.focusRequester(button)) {
+                    Label(stringResource(if (step == 2) R.string.done else R.string.next), if (step == 2) Icons.Filled.Check else Icons.AutoMirrored.Filled.ArrowForward)
                 }
-                Focusable({ s.overlay = Overlay.Settings }) { Label(stringResource(R.string.cancel)) }
+                if (step > 0) Focusable({ step -= 1; error = null }, if (ready) Modifier else Modifier.focusRequester(button)) {
+                    Label(stringResource(if (step == 1) R.string.change_link else R.string.back), if (step == 1) Icons.Filled.Edit else Icons.AutoMirrored.Filled.ArrowBack)
+                }
+                Focusable({ s.overlay = Overlay.Settings }) { Label(stringResource(R.string.cancel), Icons.Filled.Close) }
             } }
         }
     }
@@ -226,8 +245,8 @@ internal fun PlaylistTextDialog(s: TvState) {
             if (f != EditField.Name && exposesCredentials(text)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Warn, 14.sp, iconSize = 18.dp)
             error?.let { IconText(it, Icons.Filled.Warning, Warn, 15.sp, iconSize = 18.dp) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Focusable({ save() }) { Label(stringResource(R.string.save)) }
-                Focusable({ s.overlay = Overlay.PlaylistPage }) { Label(stringResource(R.string.cancel)) }
+                Focusable({ save() }) { Label(stringResource(R.string.save), Icons.Filled.Check) }
+                Focusable({ s.overlay = Overlay.PlaylistPage }) { Label(stringResource(R.string.cancel), Icons.Filled.Close) }
             }
         }
     }

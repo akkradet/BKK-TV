@@ -64,6 +64,14 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
 
+internal val LockOpenIcon = vectorIcon( // Material "LockOpen"
+    "LockOpen",
+    "M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zM18 20H6V10h12v10z",
+)
+internal val PowerIcon = vectorIcon( // Material "PowerSettingsNew"
+    "PowerSettingsNew",
+    "M13 3h-2v10h2V3zM17.83 5.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z",
+)
 internal val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves after z made absolute
     "PhoneAndroid",
     "M16 1H8C6.34 1 5 2.34 5 4v16c0 1.66 1.34 3 3 3h8c1.66 0 3-1.34 3-3V4c0-1.66-1.34-3-3-3zM14 21h-4v-1h4v1zM17.25 18H6.75V4h10.5v14z",
@@ -131,18 +139,18 @@ internal fun SettingsScreen(s: TvState) {
                     SEC_CHANNELS -> {
                         val pinSet = remember(s.pinVersion) { s.store.hasPin }
                         val lockSet = remember(s.pinVersion) { s.store.lockSettings }
-                        SettingRow(stringResource(R.string.hidden_title), stringResource(R.string.count_items, s.hidden.size + s.hiddenGroups.size)) { s.overlay = Overlay.Hidden }
-                        SettingRow(stringResource(if (pinSet) R.string.pin_change else R.string.pin_set)) { s.startNewPin() }
+                        SettingRow(stringResource(R.string.hidden_title), stringResource(R.string.count_items, s.hidden.size + s.hiddenGroups.size), VisibilityOffIcon) { s.overlay = Overlay.Hidden }
+                        SettingRow(stringResource(if (pinSet) R.string.pin_change else R.string.pin_set), icon = Icons.Filled.Lock) { s.startNewPin() }
                         if (pinSet) {
-                            SettingRow(stringResource(R.string.lock_settings), on = lockSet) { s.toggleLockSettings() }
-                            SettingRow(stringResource(R.string.pin_remove)) { s.removePin() }
+                            SettingRow(stringResource(R.string.lock_settings), icon = Icons.Filled.Settings, on = lockSet) { s.toggleLockSettings() }
+                            SettingRow(stringResource(R.string.pin_remove), icon = LockOpenIcon) { s.removePin() }
                         }
                         Hint(stringResource(R.string.channels_hint))
                         Hint(stringResource(R.string.pin_hint))
                     }
                     SEC_GENERAL -> {
                         var auto by remember { mutableStateOf(s.store.autostart) }
-                        SettingRow(stringResource(R.string.autostart), on = auto) { auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }
+                        SettingRow(stringResource(R.string.autostart), icon = PowerIcon, on = auto) { auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }
                         if (auto && s.needsOverlayPermission()) Hint(stringResource(R.string.autostart_permission), Warn)
                         Text(stringResource(R.string.section_network), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
                         NetworkSection(s)
@@ -178,7 +186,7 @@ private fun PlaylistSection(s: TvState) {
             if (none) Hint(stringResource(when { canPick -> R.string.playlist_empty; s.isTv -> R.string.playlist_empty_phone; else -> R.string.playlist_empty_link }), Accent)
             else if (s.profiles.count { it.enabled } > 1) Hint(stringResource(R.string.playlists_merged_hint))
             // a check on each playlist that is on; OK opens its page
-            for (pr in s.profiles) SettingRow(s.playlistName(pr.id), playlistSummary(s, pr), selected = pr.enabled) { s.openPlaylist(pr.id) }
+            for (pr in s.profiles) SettingRow(s.playlistName(pr.id), playlistSummary(s, pr), PlaylistIcon, selected = pr.enabled) { s.openPlaylist(pr.id) }
             SettingRow(stringResource(R.string.add_playlist), icon = Icons.Filled.Add) { s.overlay = Overlay.AddPlaylist }
             if (none && canPick) SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh, onClick = restore)
             status?.let { Hint(it, Accent) }
