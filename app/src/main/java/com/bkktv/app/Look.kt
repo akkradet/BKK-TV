@@ -32,9 +32,9 @@ import androidx.compose.ui.unit.sp
 
 // The app's look: dark flat surfaces, and the focused control as a white block with dark text.
 internal val Accent = Color(0xFF5CC8FF)
-internal val Screen = Color(0xFF0F1216) // full-screen pages: opaque, so the picture behind does not disturb reading
-internal val Surface = Color(0xFF161A20)
-internal val Panel = Surface.copy(alpha = 0.96f) // beside or over the picture
+internal val ScreenColor = Color(0xFF0F1216) // full-screen pages: opaque, so the picture behind does not disturb reading
+internal val SurfaceColor = Color(0xFF161A20)
+internal val Panel = SurfaceColor.copy(alpha = 0.96f) // beside or over the picture
 internal val Warn = Color(0xFFFFC107)
 internal val Ink = Color(0xFF12161B) // text on a focused control
 internal val FocusFill = Color(0xFFF1F3F5)

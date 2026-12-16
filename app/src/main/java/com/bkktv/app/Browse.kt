@@ -128,7 +128,7 @@ internal fun GuideScreen(s: TvState) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Screen)) {
+    Box(Modifier.fillMaxSize().background(ScreenColor)) {
         Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp)) {
             // details of the focused programme
             Column(Modifier.height(92.dp)) {
@@ -249,7 +249,7 @@ internal fun SearchScreen(s: TvState) {
         }
         channels = c; programmes = p
     }
-    Box(Modifier.fillMaxSize().background(Screen), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().background(ScreenColor), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.width(760.dp).padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             IconText(stringResource(R.string.search), Icons.Filled.Search, Color.White, 22.sp, FontWeight.Bold, iconSize = 24.dp)
             OutlinedTextField(

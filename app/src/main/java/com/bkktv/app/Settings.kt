@@ -62,11 +62,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 
-internal const val SEC_PLAYLIST = 0
-private const val SEC_CHANNELS = 1
-private const val SEC_GENERAL = 2
-private const val SEC_BACKUP = 3
-private const val SEC_ABOUT = 4
 
 internal val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves after z made absolute
     "PhoneAndroid",
@@ -93,12 +88,14 @@ internal fun SettingsScreen(s: TvState) {
     )
     val sec = s.settingsSection
     val reqs = remember { sections.associate { it.first to FocusRequester() } }
-    LaunchedEffect(Unit) { runCatching { reqs.getValue(sec).requestFocus() } }
+    // on opening, and when a row inside the options switches the section (Backup > Phone input), whose row then
+    // leaves the screen and would take the remote's focus with it (Q7-1)
+    LaunchedEffect(sec) { runCatching { reqs.getValue(sec).requestFocus() } }
 
     CompositionLocalProvider(LocalIdleFill provides Color.Transparent) {
-        Row(Modifier.fillMaxSize().background(Screen)) {
+        Row(Modifier.fillMaxSize().background(ScreenColor)) {
             Column(
-                Modifier.width(280.dp).fillMaxHeight().background(Surface).verticalScroll(rememberScrollState())
+                Modifier.width(280.dp).fillMaxHeight().background(SurfaceColor).verticalScroll(rememberScrollState())
                     .padding(start = 32.dp, end = 16.dp, top = 32.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -150,7 +147,7 @@ internal fun SettingsScreen(s: TvState) {
                         NetworkSection(s)
                     }
                     SEC_BACKUP -> BackupSection(s)
-                    SEC_ABOUT -> { UpdateSection(s); AboutSection() }
+                    SEC_ABOUT -> { AboutSection(); UpdateSection(s) } // Q7-3: text after the last row cannot be scrolled to
                 }
             }
         }
@@ -203,13 +200,13 @@ internal fun UrlDialog(s: TvState) {
     val fm = LocalFocusManager.current
     LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
     fun save() {
-        if (text.trim() == saved) { s.overlay = Overlay.Settings; return }
+        if (text.trim() == saved) { s.overlay = s.urlReturn; return }
         if (epg) s.store.epgUrl = text else s.store.playlistUrl = text
         s.overlay = Overlay.None
         s.reload()
     }
     // at the top, clear of the on-screen keyboard
-    Box(Modifier.fillMaxSize().background(Screen), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().background(ScreenColor), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(if (epg) R.string.epg_url else R.string.playlist_url), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             OutlinedTextField(
@@ -219,7 +216,7 @@ internal fun UrlDialog(s: TvState) {
             if (exposesCredentials(text)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Warn, 14.sp, iconSize = 18.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Focusable({ save() }) { Label(stringResource(R.string.save)) }
-                Focusable({ s.overlay = Overlay.Settings }) { Label(stringResource(R.string.cancel)) }
+                Focusable({ s.overlay = s.urlReturn }) { Label(stringResource(R.string.cancel)) }
             }
         }
     }

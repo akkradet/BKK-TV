@@ -39,6 +39,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
+/** The Settings sections, as kept in [TvState.settingsSection]. */
+const val SEC_PLAYLIST = 0
+const val SEC_CHANNELS = 1
+const val SEC_GENERAL = 2
+const val SEC_BACKUP = 3
+const val SEC_ABOUT = 4
+
+/**
+ * What a playlist without a link opens once it has loaded: Settings on its Playlist section, unless the link dialog is
+ * already open (openProfile) or Settings is locked and not unlocked (S7-2). Null keeps the overlay as it is.
+ */
+fun overlayForEmptyPlaylist(current: Overlay, settingsLocked: Boolean): Overlay? =
+    if (current == Overlay.Url || settingsLocked) null else Overlay.Settings
+
 enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder, More, Aspect, Url }
 
 enum class PinMode { Verify, New, Confirm }
@@ -209,7 +223,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             digits.isNotEmpty() -> cancelDigits()
             moving != null -> moving = null
             overlay == Overlay.ChannelMenu -> overlay = Overlay.Sidebar
-            overlay == Overlay.Hidden || overlay == Overlay.Playlists || overlay == Overlay.Url -> overlay = Overlay.Settings
+            overlay == Overlay.Url -> overlay = urlReturn
+            overlay == Overlay.Hidden || overlay == Overlay.Playlists -> overlay = Overlay.Settings
             overlay == Overlay.Pin -> { pinAction = null; newPin = ""; overlay = if (pinMode == PinMode.Verify) Overlay.None else Overlay.Settings }
             overlay == Overlay.Reminder -> dismissReminder()
             else -> overlay = Overlay.None
@@ -232,7 +247,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     var editingEpg = false // which URL Overlay.Url edits
         private set
-    fun editUrl(epg: Boolean) { editingEpg = epg; overlay = Overlay.Url }
+    var urlReturn = Overlay.Settings // where BACK or Cancel in the link dialog goes (Q7-9)
+        private set
+    fun editUrl(epg: Boolean, from: Overlay = Overlay.Settings) { editingEpg = epg; urlReturn = from; overlay = Overlay.Url }
 
     fun openSettings() { if (store.lockSettings) requirePin { overlay = Overlay.Settings } else overlay = Overlay.Settings }
 
@@ -336,7 +353,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     fun openProfile(id: Int) {
         val empty = store.playlistUrlOf(id).isEmpty()
         switchProfile(id)
-        if (empty) editUrl(epg = false)
+        if (empty) editUrl(epg = false, from = Overlay.Playlists) // BACK returns to the list it was picked from
     }
 
     fun addProfile() {
@@ -551,7 +568,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                 message = ctx.getString(R.string.no_playlist)
                 // Settings on its Playlist section, where the link and a restore are; openProfile() may already be typing it
                 // S7-2: never past a Settings lock; the message says where to go
-                if (overlay != Overlay.Url && (!store.lockSettings || unlocked)) { settingsSection = SEC_PLAYLIST; overlay = Overlay.Settings }
+                overlayForEmptyPlaylist(overlay, store.lockSettings && !unlocked)?.let { settingsSection = SEC_PLAYLIST; overlay = it }
                 return@launch
             }
             val pl = load { fetchPlaylist(url) }

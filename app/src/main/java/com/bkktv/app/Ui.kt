@@ -421,7 +421,7 @@ private fun Sidebar(s: TvState) {
     CompositionLocalProvider(LocalIdleFill provides Color.Transparent) { Row {
     // categories: moving onto one shows its channels; OK or RIGHT steps into them
     LazyColumn(
-        Modifier.width(200.dp).fillMaxHeight().background(Screen).upDownStays().focusGroup().padding(horizontal = 10.dp), railState,
+        Modifier.width(200.dp).fillMaxHeight().background(ScreenColor).upDownStays().focusGroup().padding(horizontal = 10.dp), railState,
         contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         itemsIndexed(tabs) { i, (label, icon) ->
@@ -460,7 +460,11 @@ private fun Sidebar(s: TvState) {
                                 true
                             }
                             e.down(Key.DirectionRight) -> { s.overlay = Overlay.None; true }
-                            e.down(Key.DirectionLeft) -> { runCatching { railFocus.requestFocus() }; true } // the selected category, not the one level with this row
+                            e.down(Key.DirectionLeft) -> { // the selected category, not the one level with this row
+                                // a mouse wheel or touch may have scrolled it out of the rail (Q7-8); scrollToItem lays it out again
+                                scope.launch { railState.scrollToItem(maxOf(s.tab - 3, 0)); runCatching { railFocus.requestFocus() } }
+                                true
+                            }
                             else -> false
                         }
                     },
