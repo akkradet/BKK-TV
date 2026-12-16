@@ -214,7 +214,7 @@ private fun form(token: String, playlist: String, epg: String, savedP: String, s
     (if (savedP.isBlank()) " required" else "") + " value='${htmlEscape(playlist)}' placeholder='${htmlEscape(maskUrl(savedP))}' autocomplete=off>" +
     "<label for=e>EPG URL (XMLTV, optional) / URL ผังรายการ (ไม่บังคับ)</label><input id=e name=epg type=url" +
     " value='${htmlEscape(epg)}' placeholder='${htmlEscape(maskUrl(savedE))}' autocomplete=off>" +
-    "<p>Leave a field empty to keep the URL saved on the TV. / เว้นว่างไว้เพื่อใช้ลิงก์เดิมที่บันทึกในทีวี</p>" +
+    "<p>This adds a new playlist on the TV (a link it already has is skipped). / ลิงก์นี้จะถูกเพิ่มเป็นเพลย์ลิสต์ใหม่ในทีวี (ถ้ามีอยู่แล้วจะข้ามไป)</p>" +
     "<button>Send to TV / ส่งไปที่ทีวี</button></form>" +
     "<h3>Backup / สำรองข้อมูล</h3><p>The file holds every setting, including the playlist URLs. / ไฟล์มีการตั้งค่าทั้งหมด รวมถึงลิงก์เพลย์ลิสต์</p>" +
     "<p><a href='/backup?t=${htmlEscape(token)}' download='bkktv-backup.txt' style='color:#00d1ff'>Download backup / ดาวน์โหลดไฟล์สำรอง</a></p>" +

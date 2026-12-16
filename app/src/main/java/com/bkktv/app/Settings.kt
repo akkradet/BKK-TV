@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -186,8 +187,21 @@ private fun PlaylistSection(s: TvState) {
             if (none) Hint(stringResource(when { canPick -> R.string.playlist_empty; s.isTv -> R.string.playlist_empty_phone; else -> R.string.playlist_empty_link }), Accent)
             else if (s.profiles.count { it.enabled } > 1) Hint(stringResource(R.string.playlists_merged_hint))
             // a check on each playlist that is on; OK opens its page
-            for (pr in s.profiles) SettingRow(s.playlistName(pr.id), playlistSummary(s, pr), PlaylistIcon, selected = pr.enabled) { s.openPlaylist(pr.id) }
-            SettingRow(stringResource(R.string.add_playlist), icon = Icons.Filled.Add) { s.overlay = Overlay.AddPlaylist }
+            // Q8-9: back from a playlist page or the add steps, focus returns to the row it was opened from
+            val rows = remember { HashMap<Int, FocusRequester>() }
+            fun row(id: Int) = rows.getOrPut(id) { FocusRequester() }
+            LaunchedEffect(Unit) {
+                val back = s.returnRow ?: return@LaunchedEffect
+                s.returnRow = null
+                withFrameNanos {} // after Settings has put the focus on its section
+                runCatching { (rows[back] ?: rows[ADD_ROW])?.requestFocus() }
+            }
+            for (pr in s.profiles) Focusable({ s.openPlaylist(pr.id) }, Modifier.fillMaxWidth().focusRequester(row(pr.id))) {
+                OptionRow(s.playlistName(pr.id), playlistSummary(s, pr), PlaylistIcon, selected = pr.enabled)
+            }
+            if (s.profiles.size < MAX_PLAYLISTS) Focusable({ s.startAddPlaylist() }, Modifier.fillMaxWidth().focusRequester(row(ADD_ROW))) {
+                OptionRow(stringResource(R.string.add_playlist), icon = Icons.Filled.Add)
+            } else Hint(stringResource(R.string.playlists_full, MAX_PLAYLISTS))
             if (none && canPick) SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh, onClick = restore)
             status?.let { Hint(it, Accent) }
             if (s.profiles.any { it.enabled }) SettingRow(stringResource(R.string.reload_all), icon = Icons.Filled.Refresh) { s.overlay = Overlay.None; s.reload() }

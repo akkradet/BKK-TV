@@ -62,7 +62,6 @@
     <string name="playlists_title">Playlists</string>
     <string name="playlist_n">Playlist %1$d</string>
     <string name="add_playlist">Add playlist</string>
-    <string name="delete">Delete</string>
     <string name="delete_confirm">Press again to delete</string>
     <string name="pin_enter">Enter PIN</string>
     <string name="pin_new">New 4-digit PIN</string>
@@ -130,6 +129,7 @@
     <string name="no_channels_found">No channels found in this playlist</string>
     <string name="link_failed">This link cannot be used: %1$s</string>
     <string name="link_duplicate">This playlist is already added</string>
+    <string name="playlists_full">You can save up to %1$d playlists. Delete one to add another.</string>
     <string name="link_invalid">The link must start with http:// or https://</string>
     <string name="found_channels">Found %1$d channels</string>
     <string name="checking">Checking the link…</string>

@@ -36,11 +36,9 @@ class Store(ctx: Context) {
         }.commit()
     }
 
-    private fun k(name: String) = name
-
     var lastChannel: String
-        get() = p.getString(k("last"), "").orEmpty()
-        set(v) = p.edit().putString(k("last"), v).apply()
+        get() = p.getString("last", "").orEmpty()
+        set(v) = p.edit().putString("last", v).apply()
 
     fun favorites(): Set<String> = lines("fav").toSet()
     fun saveFavorites(s: Set<String>) = putLines("fav", s)
@@ -90,8 +88,8 @@ class Store(ctx: Context) {
     fun order(category: String): List<String> = lines("order_$category")
     fun saveOrder(category: String, urls: List<String>) = putLines("order_$category", urls)
 
-    private fun lines(key: String) = p.getString(k(key), "").orEmpty().lines().filter { it.isNotEmpty() }
-    private fun putLines(key: String, l: Collection<String>) = p.edit().putString(k(key), l.joinToString("\n")).apply()
+    private fun lines(key: String) = p.getString(key, "").orEmpty().lines().filter { it.isNotEmpty() }
+    private fun putLines(key: String, l: Collection<String>) = p.edit().putString(key, l.joinToString("\n")).apply()
 
     /** [DNS_SYSTEM], [DNS_CLOUDFLARE] or [DNS_GOOGLE]; app-wide. */
     var dnsMode: Int

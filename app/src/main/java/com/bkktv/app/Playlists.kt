@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -95,26 +95,30 @@ private fun Page(title: String, subtitle: String?, content: @Composable () -> Un
 @Composable
 internal fun PlaylistPage(s: TvState) {
     val id = s.pageId
-    val pr = s.profiles.firstOrNull { it.id == id } ?: run { LaunchedEffect(Unit) { s.overlay = Overlay.Settings }; return }
+    val pr = s.profiles.firstOrNull { it.id == id } ?: run { LaunchedEffect(Unit) { s.closePlaylistPage() }; return }
     val url = s.store.playlistUrlOf(id)
     val epg = s.store.epgUrlOf(id)
     var confirm by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val rows = remember { EditField.entries.associateWith { FocusRequester() } }
+    // the row the text dialog was opened from, when coming back from it; else the first one
+    LaunchedEffect(Unit) { val back = s.returnField; s.returnField = null; runCatching { (back?.let(rows::getValue) ?: first).requestFocus() } }
+    @Composable fun EditRow(f: EditField, title: String, value: String, icon: ImageVector) =
+        Focusable({ s.edit(f) }, Modifier.fillMaxWidth().focusRequester(rows.getValue(f))) { OptionRow(title, value, icon) }
     Page(s.playlistName(id), playlistSummary(s, pr)) {
         Focusable({ s.setPlaylistOn(id, !pr.enabled) }, Modifier.fillMaxWidth().focusRequester(first)) {
             OptionRow(stringResource(R.string.playlist_on), icon = PlaylistIcon, on = pr.enabled)
         }
-        SettingRow(stringResource(R.string.playlist_name), pr.name.ifEmpty { hostOf(url) }, Icons.Filled.Edit) { s.edit(EditField.Name) }
-        SettingRow(stringResource(R.string.playlist_url), maskUrl(url), LinkIcon) { s.edit(EditField.Url) }
-        SettingRow(stringResource(R.string.epg_url), maskUrl(epg).ifEmpty { stringResource(R.string.epg_from_playlist) }, Icons.Filled.DateRange) { s.edit(EditField.Epg) }
+        EditRow(EditField.Name, stringResource(R.string.playlist_name), pr.name.ifEmpty { hostOf(url) }, Icons.Filled.Edit)
+        EditRow(EditField.Url, stringResource(R.string.playlist_url), maskUrl(url), LinkIcon)
+        EditRow(EditField.Epg, stringResource(R.string.epg_url), maskUrl(epg).ifEmpty { stringResource(R.string.epg_from_playlist) }, Icons.Filled.DateRange)
         if (exposesCredentials(url) || exposesCredentials(epg)) Hint(stringResource(R.string.cleartext_credentials_warning), Warn)
         s.playlistStatus[id]?.exceptionOrNull()?.let { e -> Hint(stringResource(R.string.load_error, e.message ?: e.javaClass.simpleName), Warn) }
-        if (pr.enabled) SettingRow(stringResource(R.string.reload), icon = Icons.Filled.Refresh) { s.overlay = Overlay.None; s.reload() }
+        if (pr.enabled) SettingRow(stringResource(R.string.reload_all), icon = Icons.Filled.Refresh) { s.overlay = Overlay.None; s.reload() } // reloads them all
         SettingRow(stringResource(if (confirm) R.string.delete_confirm else R.string.delete_playlist), icon = Icons.Filled.Delete) {
-            if (confirm) { s.overlay = Overlay.Settings; s.deletePlaylist(id) } else confirm = true
+            if (confirm) { s.overlay = Overlay.Settings; s.returnRow = ADD_ROW; s.deletePlaylist(id) } else confirm = true
         }
-        if (!s.isTv) SettingRow(stringResource(R.string.close), icon = Icons.Filled.Close) { s.overlay = Overlay.Settings }
+        if (!s.isTv) SettingRow(stringResource(R.string.close), icon = Icons.Filled.Close) { s.closePlaylistPage() }
     }
 }
 
@@ -122,11 +126,11 @@ internal fun PlaylistPage(s: TvState) {
 @Composable
 internal fun AddPlaylistScreen(s: TvState) {
     val ctx = LocalContext.current
-    var step by remember { mutableIntStateOf(0) }
+    var step by s::addStep
     var link by remember { mutableStateOf(TextFieldValue("")) }
     var name by remember { mutableStateOf(TextFieldValue("")) }
     var error by remember { mutableStateOf<String?>(null) }
-    var found by remember { mutableStateOf<Result<Int>?>(null) } // the check's answer; null while it runs
+    var found by remember(step) { mutableStateOf<Result<Int>?>(null) } // the check's answer; null while it runs (and on each visit)
     val url = link.text.trim()
     val field = remember { FocusRequester() }
     val button = remember { FocusRequester() }
@@ -134,7 +138,6 @@ internal fun AddPlaylistScreen(s: TvState) {
     LaunchedEffect(step, found) { runCatching { if (step == 1) button.requestFocus() else field.requestFocus() } }
     LaunchedEffect(step) {
         if (step != 1) return@LaunchedEffect
-        found = null
         found = s.probePlaylist(url).mapCatching { n -> if (n == 0) throw IllegalStateException(ctx.getString(R.string.no_channels_found)) else n }
     }
     fun next() {
@@ -142,6 +145,7 @@ internal fun AddPlaylistScreen(s: TvState) {
         when (step) {
             0 -> error = when {
                 !isHttpUrl(url) -> ctx.getString(R.string.link_invalid)
+                s.profiles.size >= MAX_PLAYLISTS -> ctx.getString(R.string.playlists_full, MAX_PLAYLISTS)
                 s.profiles.any { s.store.playlistUrlOf(it.id) == url } -> ctx.getString(R.string.link_duplicate)
                 else -> null
             }.also { if (it == null) step = 1 }
@@ -149,7 +153,7 @@ internal fun AddPlaylistScreen(s: TvState) {
             2 -> {
                 val first = s.profiles.none { it.enabled } // nothing was playing: go and watch it
                 s.addPlaylist(url, name.text)
-                s.overlay = if (first) Overlay.None else Overlay.Settings
+                if (first) s.overlay = Overlay.None else s.closeAddPlaylist()
             }
         }
     }
@@ -198,7 +202,7 @@ internal fun AddPlaylistScreen(s: TvState) {
                 if (step > 0) Focusable({ step -= 1; error = null }, if (ready) Modifier else Modifier.focusRequester(button)) {
                     Label(stringResource(if (step == 1) R.string.change_link else R.string.back), if (step == 1) Icons.Filled.Edit else Icons.AutoMirrored.Filled.ArrowBack)
                 }
-                Focusable({ s.overlay = Overlay.Settings }) { Label(stringResource(R.string.cancel), Icons.Filled.Close) }
+                Focusable({ s.closeAddPlaylist() }) { Label(stringResource(R.string.cancel), Icons.Filled.Close) }
             } }
         }
     }
@@ -222,13 +226,13 @@ internal fun PlaylistTextDialog(s: TvState) {
     val fm = LocalFocusManager.current
     LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
     fun save() {
-        if (text == saved) { s.overlay = Overlay.PlaylistPage; return }
+        if (text == saved) { s.closeEdit(); return }
         when (f) {
             EditField.Name -> s.renamePlaylist(id, text)
             EditField.Url -> { if (!isHttpUrl(text)) { error = ctx.getString(R.string.link_invalid); return }; s.setPlaylistUrl(id, text) }
             EditField.Epg -> { if (text.isNotEmpty() && !isHttpUrl(text)) { error = ctx.getString(R.string.link_invalid); return }; s.setEpgUrl(id, text) }
         }
-        s.overlay = Overlay.PlaylistPage
+        s.closeEdit()
     }
     val title = stringResource(when (f) { EditField.Url -> R.string.playlist_url; EditField.Epg -> R.string.epg_url; EditField.Name -> R.string.playlist_name })
     // at the top, clear of the on-screen keyboard
@@ -246,7 +250,7 @@ internal fun PlaylistTextDialog(s: TvState) {
             error?.let { IconText(it, Icons.Filled.Warning, Warn, 15.sp, iconSize = 18.dp) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Focusable({ save() }) { Label(stringResource(R.string.save), Icons.Filled.Check) }
-                Focusable({ s.overlay = Overlay.PlaylistPage }) { Label(stringResource(R.string.cancel), Icons.Filled.Close) }
+                Focusable({ s.closeEdit() }) { Label(stringResource(R.string.cancel), Icons.Filled.Close) }
             }
         }
     }

@@ -32,8 +32,6 @@ import coil.disk.DiskCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -57,6 +55,12 @@ fun overlayForEmptyPlaylist(current: Overlay, settingsLocked: Boolean): Overlay?
     if (current != Overlay.None || settingsLocked) null else Overlay.Settings
 
 enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, PlaylistPage, AddPlaylist, Reminder, More, Aspect, Url }
+
+/** Playlists that can be saved; each one that is on is fetched and held in memory, one after another (S8-2). */
+const val MAX_PLAYLISTS = 10
+
+/** [TvState.returnRow] for the "Add playlist" row. */
+const val ADD_ROW = -1
 
 /** What [Overlay.Url] edits on the playlist [TvState.pageId]. */
 enum class EditField { Url, Epg, Name }
@@ -232,8 +236,10 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             digits.isNotEmpty() -> cancelDigits()
             moving != null -> moving = null
             overlay == Overlay.ChannelMenu -> overlay = Overlay.Sidebar
-            overlay == Overlay.Url -> overlay = Overlay.PlaylistPage
-            overlay == Overlay.Hidden || overlay == Overlay.PlaylistPage || overlay == Overlay.AddPlaylist -> overlay = Overlay.Settings
+            overlay == Overlay.Url -> closeEdit()
+            overlay == Overlay.PlaylistPage -> closePlaylistPage()
+            overlay == Overlay.AddPlaylist -> if (addStep > 0) addStep -= 1 else closeAddPlaylist()
+            overlay == Overlay.Hidden -> overlay = Overlay.Settings
             overlay == Overlay.Pin -> { pinAction = null; newPin = ""; overlay = if (pinMode == PinMode.Verify) Overlay.None else Overlay.Settings }
             overlay == Overlay.Reminder -> dismissReminder()
             else -> overlay = Overlay.None
@@ -258,8 +264,15 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         private set
     var editField = EditField.Url // what Overlay.Url edits on that playlist
         private set
+    var addStep by mutableIntStateOf(0) // 0 link, 1 check, 2 name, in Overlay.AddPlaylist
+    var returnRow: Int? = null // the playlist row (or ADD_ROW) Settings focuses when it comes back from a sub-screen
+    var returnField: EditField? = null // the row the playlist page focuses when it comes back from the text dialog
     fun openPlaylist(id: Int) { pageId = id; overlay = Overlay.PlaylistPage }
+    fun startAddPlaylist() { addStep = 0; overlay = Overlay.AddPlaylist }
     fun edit(field: EditField) { editField = field; overlay = Overlay.Url }
+    fun closeEdit() { returnField = editField; overlay = Overlay.PlaylistPage }
+    fun closePlaylistPage() { returnRow = pageId; overlay = Overlay.Settings }
+    fun closeAddPlaylist() { returnRow = ADD_ROW; overlay = Overlay.Settings }
 
     fun openSettings() { if (store.lockSettings) requirePin { overlay = Overlay.Settings } else overlay = Overlay.Settings }
 
@@ -366,7 +379,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
 
     /** A group's name on screen; with several playlists on, the playlist's name comes first. */
-    fun groupLabel(g: String) = groupLabel(g, parts.size > 1, ::playlistName)
+    fun groupLabel(g: String) = formatGroupLabel(g, parts.size > 1, ::playlistName)
 
     /** The playlist a group comes from, as a small line under its name in the rail; null with one playlist on. */
     fun groupCaption(g: String): String? = if (parts.size > 1) playlistName(sourceOf(g)) else null
@@ -380,6 +393,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     /** Saves a new playlist (already checked by the add steps), on, and loads it with the others. */
     fun addPlaylist(url: String, name: String, epg: String = "") {
+        if (profiles.size >= MAX_PLAYLISTS || profiles.any { store.playlistUrlOf(it.id) == url.trim() }) return
         val id = nextProfileId(store.profiles() + profiles)
         store.setPlaylistUrl(id, url)
         if (epg.isNotBlank()) store.setEpgUrl(id, epg)
@@ -399,8 +413,15 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         hidden = hidden.filterNotTo(HashSet(), mine); store.saveHidden(hidden)
         hiddenGroups = hiddenGroups.filterNotTo(HashSet(), mine); store.saveHiddenGroups(hiddenGroups)
         lockedGroups = lockedGroups.filterNotTo(HashSet(), mine); store.saveLockedGroups(lockedGroups)
+        orders.keys.filter { it.startsWith("g:") && mine(it.removePrefix("g:")) }.forEach { store.saveOrder(it, emptyList()) }
         orders = orders.filterKeys { !(it.startsWith("g:") && mine(it.removePrefix("g:"))) }
             .mapValues { (c, l) -> l.filterNot(mine).also { if (it != l) store.saveOrder(c, it) } }
+        // Q8-5: a playlist added later may get this id again, so nothing of this one may be left for it
+        heights = heights.filterKeys { !mine(it) }; store.saveHeights(heights)
+        aspects = aspects.filterKeys { !mine(it) }; store.saveAspects(aspects)
+        reminders = reminders.filterNot { mine(it.key) }; store.saveReminders(reminders)
+        channelIds = channelIds.filterKeys { !mine(it) }; store.saveChannelIds(channelIds)
+        if (mine(store.lastChannel)) store.lastChannel = ""
         reload()
     }
 
@@ -605,7 +626,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             profiles = withContext(Dispatchers.IO) { pf.filter { store.playlistUrlOf(it.id).isNotEmpty() } }
             aspects = withContext(Dispatchers.IO) { store.aspects() }
             startReminders()
-            val on = profiles.filter { it.enabled }
+            val on = onPlaylists()
             if (on.isEmpty()) {
                 parts = emptyMap(); playlistStatus = emptyMap()
                 if (channels.isNotEmpty()) { val o = overlay; resetState(); overlay = o } // the last playlist was turned off or deleted
@@ -614,11 +635,14 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                 overlayForEmptyPlaylist(overlay, store.lockSettings && !unlocked)?.let { settingsSection = SEC_PLAYLIST; overlay = it }
                 return@launch
             }
-            val results = on.map { pr -> async { pr.id to load { fetchPlaylist(store.playlistUrlOf(pr.id)) } } }.awaitAll()
-            if (gen != playlistGen) return@launch
+            val results = ArrayList<Pair<Int, Result<Playlist>>>() // S8-2: one at a time, so only one file is parsed at once
+            for (pr in on) { results += pr.id to load { fetchPlaylist(store.playlistUrlOf(pr.id)) }; if (gen != playlistGen) return@launch }
             playlistStatus = results.associate { (id, r) -> id to r.map { it.channels.size } }
             val ok = results.mapNotNull { (id, r) -> r.getOrNull()?.let { id to fromSource(id, it) } }
             if (ok.isEmpty()) {
+                // Q8-3: nothing of the old list stays (it may hold a playlist just turned off or deleted)
+                parts = emptyMap()
+                if (channels.isNotEmpty()) { val o = overlay; resetState(); overlay = o }
                 val e = results.first().second.exceptionOrNull()
                 message = ctx.getString(R.string.load_error, e?.message ?: e?.javaClass?.simpleName.orEmpty())
                 return@launch
@@ -628,11 +652,18 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             playlistAt = SystemClock.elapsedRealtime()
             applyPlaylist(playlist, remap = false)
             message = null
-            val resume = playlist.channels.firstOrNull { it.key == store.lastChannel } ?: playlist.channels.firstOrNull()
+            val last = store.lastChannel
+            val resume = playlist.channels.firstOrNull { it.key == last } ?: playlist.channels.firstOrNull()
             // != also catches a changed url or header on the same key; Q6-4: the same channel under a new url is not a zap
             if (resume != null && current != resume) play(resume, keepPrevious = current?.let { sameChannel(playlist.channels, it) } == resume)
+            // Q8-4: the last channel's playlist did not load this time (e.g. no network yet at boot): keep it for next time
+            if (last.isNotEmpty() && sourceOf(last) !in parts && resume?.key != last) store.lastChannel = last
             launch { // cancelled with loadJob; checks often so a refresh due during deep sleep runs soon after waking
-                while (true) { delay(10 * 60_000L); if (playlistStale()) refreshPlaylist()?.join() }
+                while (true) {
+                    // Q8-4: a playlist that failed is tried again within minutes, not at the next 2-hour refresh
+                    delay(if (missingPlaylists()) 2 * 60_000L else 10 * 60_000L)
+                    if (playlistStale() || missingPlaylists()) refreshPlaylist()?.join()
+                }
             }
             epg = null
             startEpg(playlist)
@@ -739,18 +770,28 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         if (ids != channelIds) { channelIds = ids; store.saveChannelIds(ids) }
     }
 
+    /** The playlists that are on, at most [MAX_PLAYLISTS], in list order. */
+    private fun onPlaylists() = profiles.filter { it.enabled }.take(MAX_PLAYLISTS)
+
+    /** A playlist that is on is not on screen (it failed to load). */
+    private fun missingPlaylists() = parts.isNotEmpty() && onPlaylists().any { it.id !in parts }
+
     private fun playlistStale() = playlistAt > 0 && SystemClock.elapsedRealtime() - playlistAt >= PLAYLIST_REFRESH_MS
 
     /** Fetches the playlists again in the background; one that fails keeps its channels on screen. Returns the running job. */
     fun refreshPlaylist(): Job? {
         if (refreshJob?.isActive == true) return refreshJob
-        if (channels.isEmpty() || parts.isEmpty()) return null
+        if (parts.isEmpty()) return null
         val gen = playlistGen
-        val ids = parts.keys.toList()
+        val ids = onPlaylists().map { it.id } // Q8-4: also the ones that failed last time
         refreshJob = scope.launch {
-            val fresh = ids.map { id -> async { id to load { fetchPlaylist(store.playlistUrlOf(id)) }.getOrNull() } }.awaitAll().toMap()
-            if (gen != playlistGen || fresh.values.all { it == null }) return@launch // reload() owns a newer load
-            parts = LinkedHashMap(parts.mapValues { (id, old) -> fresh[id]?.let { fromSource(id, it) } ?: old })
+            val fresh = HashMap<Int, Playlist>()
+            for (id in ids) { load { fetchPlaylist(store.playlistUrlOf(id)) }.getOrNull()?.let { fresh[id] = it }; if (gen != playlistGen) return@launch }
+            if (gen != playlistGen || fresh.isEmpty()) return@launch // reload() owns a newer load
+            playlistStatus = playlistStatus + fresh.mapValues { Result.success(it.value.channels.size) }
+            val next = LinkedHashMap<Int, Playlist>()
+            for (id in ids) (fresh[id]?.let { fromSource(id, it) } ?: parts[id])?.let { next[id] = it } // one that fails keeps its channels
+            parts = next
             playlistAt = SystemClock.elapsedRealtime()
             val merged = mergePlaylists(parts.values.toList())
             applyPlaylist(merged, remap = true)
@@ -769,8 +810,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         ) { p, e ->
             scope.launch { // called on the server thread
                 if (remote == null) return@launch // Settings closed while the phone was sending
-                overlay = Overlay.None // closing Settings stops the server
-                addPlaylist(p, "", e)
+                stopRemote(); phoneQr = false // S8-3: one playlist per visit; a burst of sends adds only the first
+                overlay = Overlay.None
+                addPlaylist(p, "", e) // skipped when it is already there, or the list is full
             }
         }
         remote = r

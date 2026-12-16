@@ -57,10 +57,10 @@ class MergeTest {
 
     @Test fun groupLabelsNameThePlaylistOnlyWhenThereAreSeveral() {
         val names = mapOf(0 to "Home", 1 to "Sport")
-        assertEquals("News", groupLabel("News", several = false) { names.getValue(it) })
-        assertEquals("Football", groupLabel(sourceKey(1, "Football"), several = false) { names.getValue(it) })
-        assertEquals("Home: News", groupLabel("News", several = true) { names.getValue(it) })
-        assertEquals("Sport: Football", groupLabel(sourceKey(1, "Football"), several = true) { names.getValue(it) })
+        assertEquals("News", formatGroupLabel("News", several = false) { names.getValue(it) })
+        assertEquals("Football", formatGroupLabel(sourceKey(1, "Football"), several = false) { names.getValue(it) })
+        assertEquals("Home: News", formatGroupLabel("News", several = true) { names.getValue(it) })
+        assertEquals("Sport: Football", formatGroupLabel(sourceKey(1, "Football"), several = true) { names.getValue(it) })
     }
 
     @Test fun oldPlaylistDataMovesIntoTheSharedLists() {
@@ -80,5 +80,43 @@ class MergeTest {
         // its links stay; everything else of playlist 1 goes, and playlist 0 is left as it was
         assertEquals(setOf("p1.fav", "p1.hidden_groups", "p1.locked_groups", "p1.order_all", "p1.order_g:Football", "p1.heights", "p1.last"), remove)
         assertNull(put["playlist"])
+    }
+
+    @Test fun onlyThePlaylistInUseStaysOnAfterTheUpgrade() { // S8-1
+        val all = mapOf("active" to 2, "p1.playlist" to "http://a", "p2.playlist" to "http://b")
+        val (put, _) = mergedProfilePrefs(all, listOf(Profile(0, "Home"), Profile(1, "A"), Profile(2, "B")))
+        assertEquals(listOf(Profile(0, "Home", false), Profile(1, "A", false), Profile(2, "B", true)), parseProfiles(put.getValue("profiles")))
+        val (single, _) = mergedProfilePrefs(mapOf("playlist" to "http://a"), listOf(Profile(0, "")))
+        assertNull(single["profiles"]) // one playlist: nothing to turn off
+    }
+
+    @Test fun recentAndExistingGroupOrdersMergeAndP1IsNotP10() {
+        val all = mapOf(
+            "recent" to "http://h/1", "p1.recent" to "http://s/1", "order_g:News" to "http://h/1",
+            "p1.order_g:News" to "http://s/2", "p10.fav" to "http://x/1",
+        )
+        val (put, remove) = mergedProfilePrefs(all, listOf(Profile(0, ""), Profile(1, ""), Profile(10, "")))
+        assertEquals("http://h/1\n" + sourceKey(1, "http://s/1"), put["recent"])
+        assertEquals("http://h/1", all["order_g:News"]) // playlist 0's News keeps its own order
+        assertEquals(sourceKey(1, "http://s/2"), put["order_g:" + sourceKey(1, "News")])
+        assertEquals(sourceKey(10, "http://x/1"), put["fav"])
+        assertEquals(setOf("p1.recent", "p1.order_g:News", "p10.fav"), remove)
+    }
+
+    @Test fun savedKeysOnlyMoveWithinTheirOwnPlaylist() { // Q8-1
+        val a = sourceKey(1, "http://a/old?t=1")
+        val ids = mapOf(a to ChannelId("bbc1", "BBC One"))
+        val otherPlaylist = listOf(Channel(1, "BBC One", "http://b/bbc", tvgId = "bbc1", key = sourceKey(2, "http://b/bbc")))
+        assertEquals(emptyMap<String, String>(), migratedKeys(listOf(a), otherPlaylist, ids)) // playlist 1 is off: keep the key
+        val own = otherPlaylist + Channel(2, "BBC One", "http://a/new", tvgId = "bbc1", key = sourceKey(1, "http://a/new"))
+        assertEquals(mapOf(a to sourceKey(1, "http://a/new")), migratedKeys(listOf(a), own, ids)) // a token in the path, both on
+    }
+
+    @Test fun theSameChannelIsLookedForInItsOwnPlaylist() { // Q8-2
+        val old = Channel(1, "BBC One", "http://a/1", tvgId = "bbc1", key = sourceKey(1, "http://a/1"))
+        val other = Channel(1, "BBC One", "http://b/1", tvgId = "bbc1", key = sourceKey(2, "http://b/1"))
+        assertNull(sameChannel(listOf(other), old))
+        val moved = old.copy(url = "http://a/2", key = sourceKey(1, "http://a/2"))
+        assertEquals(moved, sameChannel(listOf(other, moved), old))
     }
 }

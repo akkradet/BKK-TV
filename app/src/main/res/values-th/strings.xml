@@ -62,7 +62,6 @@
     <string name="playlists_title">เพลย์ลิสต์</string>
     <string name="playlist_n">เพลย์ลิสต์ %1$d</string>
     <string name="add_playlist">เพิ่มเพลย์ลิสต์</string>
-    <string name="delete">ลบ</string>
     <string name="delete_confirm">กดอีกครั้งเพื่อลบ</string>
     <string name="pin_enter">ใส่รหัส PIN</string>
     <string name="pin_new">ตั้งรหัส PIN 4 หลัก</string>
@@ -130,6 +129,7 @@
     <string name="no_channels_found">ไม่พบช่องในเพลย์ลิสต์นี้</string>
     <string name="link_failed">ใช้ลิงก์นี้ไม่ได้: %1$s</string>
     <string name="link_duplicate">เพิ่มเพลย์ลิสต์นี้ไว้แล้ว</string>
+    <string name="playlists_full">บันทึกเพลย์ลิสต์ได้สูงสุด %1$d รายการ ลบรายการเดิมก่อนจึงจะเพิ่มได้</string>
     <string name="link_invalid">ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://</string>
     <string name="found_channels">พบ %1$d ช่อง</string>
     <string name="checking">กำลังตรวจสอบลิงก์…</string>

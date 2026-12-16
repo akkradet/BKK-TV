@@ -82,10 +82,13 @@ fun attemptsAfterError(attempts: Int, lastRunMs: Long): Int = if (lastRunMs > 30
  * The channel in a refreshed playlist that stands for [old]: same key, else same tvg-id, else same name.
  * A playlist with a fresh token in each url changes every key, so the fallbacks keep the current channel playing.
  */
-fun sameChannel(channels: List<Channel>, old: Channel): Channel? =
-    channels.firstOrNull { it.key == old.key }
-        ?: old.tvgId?.let { id -> channels.firstOrNull { it.tvgId.equals(id, ignoreCase = true) } }
-        ?: channels.firstOrNull { it.name.trim().equals(old.name.trim(), ignoreCase = true) }
+fun sameChannel(channels: List<Channel>, old: Channel): Channel? {
+    val src = sourceOf(old.key)
+    val mine = channels.filter { sourceOf(it.key) == src } // Q8-2: never another playlist's copy of it (another provider)
+    return mine.firstOrNull { it.key == old.key }
+        ?: old.tvgId?.let { id -> mine.firstOrNull { it.tvgId.equals(id, ignoreCase = true) } }
+        ?: mine.firstOrNull { it.name.trim().equals(old.name.trim(), ignoreCase = true) }
+}
 
 /** [key] without its url query (often a ?token= the provider rotates); a "#n" duplicate suffix after it is kept. */
 fun stableKey(key: String): String {
@@ -105,21 +108,26 @@ private fun sameIdentity(ch: Channel, id: ChannelId): Boolean =
 /**
  * Saved channel keys (favorites, order, badges, last channel) that a reloaded playlist no longer has, mapped to the
  * one channel that stands for each: the key without its query (a new ?token=), else, through [ids], the same tvg-id,
- * else the same name (a token in the path). Keys with no match, or several, are left out.
+ * else the same name (a token in the path). Keys with no match, or several, are left out. Q8-1: a key is only
+ * matched within its own playlist, and a key whose playlist is not in [channels] (off, or failed to load) is kept.
  */
 fun migratedKeys(saved: Collection<String>, channels: List<Channel>, ids: Map<String, ChannelId> = emptyMap()): Map<String, String> {
+    class Index(chs: List<Channel>) {
+        val byStable = chs.groupBy { stableKey(it.key) }
+        val byTvgId by lazy { chs.filter { it.tvgId != null }.groupBy { it.tvgId!!.lowercase() } }
+        val byName by lazy { chs.groupBy { it.name.trim().lowercase() } }
+    }
     val present = channels.mapTo(HashSet()) { it.key }
-    val byStable = channels.groupBy { stableKey(it.key) }
-    val byTvgId by lazy { channels.filter { it.tvgId != null }.groupBy { it.tvgId!!.lowercase() } }
-    val byName by lazy { channels.groupBy { it.name.trim().lowercase() } }
+    val bySource = channels.groupBy { sourceOf(it.key) }.mapValues { Index(it.value) }
     val out = HashMap<String, String>()
     for (k in saved) {
         if (k in present) continue
+        val ix = bySource[sourceOf(k)] ?: continue
         val id = ids[k]
         // Q6-6: a channel removed from a shared path must not hand its key to the sibling left there
-        val ch = byStable[stableKey(k)]?.singleOrNull()?.takeIf { id == null || sameIdentity(it, id) }
-            ?: id?.tvgId?.let { byTvgId[it.lowercase()]?.singleOrNull() }
-            ?: id?.let { byName[it.name.trim().lowercase()]?.singleOrNull() }
+        val ch = ix.byStable[stableKey(k)]?.singleOrNull()?.takeIf { id == null || sameIdentity(it, id) }
+            ?: id?.tvgId?.let { ix.byTvgId[it.lowercase()]?.singleOrNull() }
+            ?: id?.let { ix.byName[it.name.trim().lowercase()]?.singleOrNull() }
         if (ch != null) out[k] = ch.key
     }
     return out
@@ -208,7 +216,7 @@ fun mergePlaylists(parts: List<Playlist>): Playlist {
 }
 
 /** A group's name on screen: with several playlists on, the playlist's name in front ("Sport: Football"). */
-fun groupLabel(group: String, several: Boolean, playlistName: (Int) -> String): String =
+fun formatGroupLabel(group: String, several: Boolean, playlistName: (Int) -> String): String =
     if (several) playlistName(sourceOf(group)) + ": " + rawOf(group) else rawOf(group)
 
 fun nextProfileId(l: List<Profile>) = (l.maxOfOrNull { it.id } ?: 0) + 1
@@ -253,7 +261,8 @@ private val MERGED_LISTS = listOf("fav", "recent", "hidden", "hidden_groups", "l
  * The preference changes that move playlists 1, 2… from their own channel lists to the shared ones (playlist 0's
  * stay as they are): favorites, recent, hidden channels and groups, group locks and channel order are carried over
  * with [sourceKey]s; badges, picture sizes, reminders and the last channel of those playlists are dropped. Their
- * urls stay. Returns the strings to write and the keys to remove.
+ * urls stay. S8-1: only the playlist that was in use stays on, so a playlist that sat behind a PIN-locked Settings
+ * does not join the channel list by itself. Returns the strings to write and the keys to remove.
  */
 fun mergedProfilePrefs(all: Map<String, *>, profiles: List<Profile>): Pair<Map<String, String>, Set<String>> {
     fun lines(k: String) = (all[k] as? String).orEmpty().lines().filter { it.isNotEmpty() }
@@ -272,5 +281,10 @@ fun mergedProfilePrefs(all: Map<String, *>, profiles: List<Profile>): Pair<Map<S
         val keep = setOf(profileKey(id, "playlist"), profileKey(id, "epg"))
         remove += all.keys.filter { it.startsWith(profileKey(id, "")) && it !in keep }
     }
-    return out.mapValues { (_, l) -> l.distinct().joinToString("\n") } to remove
+    val put = out.mapValuesTo(LinkedHashMap()) { (_, l) -> l.distinct().joinToString("\n") }
+    if (profiles.size > 1) {
+        val active = (all["active"] as? Int)?.takeIf { a -> profiles.any { it.id == a } } ?: profiles.first().id
+        put["profiles"] = formatProfiles(profiles.map { it.copy(enabled = it.id == active) })
+    }
+    return put to remove
 }
