@@ -88,7 +88,7 @@
     <string name="section_general">ทั่วไป</string>
     <string name="channels_hint">กด OK ค้างที่ช่องในรายการช่อง เพื่อย้าย ซ่อน หรือล็อก ช่องและหมวดที่ซ่อนไว้ดูได้ที่นี่</string>
     <string name="pin_hint">รหัส PIN ใช้ล็อกหมวดที่เลือก และล็อกหน้าตั้งค่านี้ได้ด้วย</string>
-    <string name="more">เพิ่มเติม</string>
+    <string name="more">เมนูด่วน</string>
     <string name="section_network">เครือข่าย (DNS)</string>
     <string name="section_about">เกี่ยวกับและอัปเดต</string>
     <string name="section_player">เครื่องเล่น</string>
@@ -101,6 +101,10 @@
     <string name="buffer_long">ยาว (สะดุดน้อยลงเมื่อเน็ตไม่แรง)</string>
     <string name="afr">ปรับเฟรมเรตจอตามวิดีโอ (AFR)</string>
     <string name="afr_hint">เปลี่ยนทีวีเป็น 50 หรือ 60 Hz ให้ตรงกับแต่ละช่อง ภาพเคลื่อนไหวลื่นขึ้น จออาจดำไปครู่หนึ่งตอนเปลี่ยน ใช้ได้เฉพาะสตรีมที่บอกเฟรมเรต</string>
+    <string name="audio_language">เสียง%1$s</string>
+    <string name="time_left">เหลือ %1$d นาที</string>
+    <string name="coming_up">ต่อจากนี้</string>
+    <string name="remote_hint">▲▼ เปลี่ยนช่อง · ◀ ▶ เลือกปุ่ม</string>
     <string name="dns_hint">DNS แปลงชื่อเซิร์ฟเวอร์เป็นที่อยู่ ถ้าใช้ DNS over HTTPS ผู้ให้บริการอินเทอร์เน็ตจะไม่เห็นชื่อที่แอปค้นหา และผ่านการบล็อกด้วย DNS ได้ ใช้กับเพลย์ลิสต์ ผังรายการ โลโก้ และสตรีม</string>
     <string name="dns_system">ค่าของระบบ</string>
     <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>

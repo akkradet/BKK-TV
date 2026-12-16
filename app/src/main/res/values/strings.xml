@@ -88,7 +88,7 @@
     <string name="section_general">General</string>
     <string name="channels_hint">Hold OK on a channel in the channel list to move, hide or lock it. Hidden channels and groups are listed here.</string>
     <string name="pin_hint">A PIN locks the groups you choose, and can lock this Settings screen too.</string>
-    <string name="more">More</string>
+    <string name="more">Quick menu</string>
     <string name="section_network">Network (DNS)</string>
     <string name="section_about">About and updates</string>
     <string name="section_player">Player</string>
@@ -101,6 +101,10 @@
     <string name="buffer_long">Long (fewer pauses on a weak network)</string>
     <string name="afr">Match frame rate (AFR)</string>
     <string name="afr_hint">Switches the TV to 50 or 60 Hz to suit each channel, for smoother motion. The screen may go black for a moment. Works only when the stream gives its frame rate.</string>
+    <string name="audio_language">Audio: %1$s</string>
+    <string name="time_left">%1$d min left</string>
+    <string name="coming_up">Coming up</string>
+    <string name="remote_hint">▲▼ change channel · ◀ ▶ pick a button</string>
     <string name="dns_hint">DNS turns server names into addresses. DNS over HTTPS keeps the names you look up from your internet provider and gets past DNS-based blocking. It applies to playlists, guides, logos and streams.</string>
     <string name="dns_system">System default</string>
     <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>

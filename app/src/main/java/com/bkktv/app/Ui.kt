@@ -105,6 +105,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.layout.IntrinsicSize
 
 internal fun KeyEvent.down(a: Key, b: Key = a, c: Key = a, d: Key = a) = type == KeyEventType.KeyDown && (key == a || key == b || key == c || key == d)
 /** A text field keeps UP/DOWN for itself on a TV, so a remote could never leave it; move focus by hand. */
@@ -300,6 +301,7 @@ internal fun IconText(
 internal fun vectorIcon(name: String, path: String) =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
 private val PauseIcon = vectorIcon("Pause", "M6 19h4V5H6v14zm8-14v14h4V5h-4z")
+private val BoltIcon = vectorIcon("Bolt", "M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z")
 internal val AudiotrackIcon = vectorIcon("Audiotrack", "M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z")
 internal val ClosedCaptionIcon = vectorIcon(
     "ClosedCaption",
@@ -329,6 +331,13 @@ private fun InfoBar(s: TvState) {
     val prog = ch?.let { s.epg?.current(it, now) }
     val next = ch?.let { s.epg?.next(it, now) }
 
+    val upcoming = ch?.let { c -> s.epg?.schedule(c)?.filter { it.start > now }?.take(3) }.orEmpty()
+    val dateFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
+    val audio = s.tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.let { g ->
+        (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language }
+    }?.let { Locale.forLanguageTag(it).displayLanguage.takeIf { n -> n.isNotBlank() && n != it } }
+    val cc = s.tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
+
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); activity++ } } }
@@ -341,52 +350,87 @@ private fun InfoBar(s: TvState) {
                 }
             },
     ) {
+        // on its own dark tile: a shadow alone is lost on a bright picture
+        Column(
+            Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 44.dp).background(Color(0x99000000), RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            Text(fmt.format(Date(now)), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Medium)
+            Text(dateFmt.format(Date(now)), color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
+        }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000), Color(0xF2000000))))
-                .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 28.dp),
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.38f to Color(0xD9000000), 1f to Color(0xF2000000)))
+                .padding(start = 48.dp, end = 48.dp, top = 90.dp, bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                AsyncImage(ch?.logo, null, s.images, Modifier.size(80.dp), contentScale = ContentScale.Fit)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                if (ch?.logo != null) AsyncImage(ch.logo, null, s.images, Modifier.size(120.dp), contentScale = ContentScale.Fit)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("${ch?.number ?: ""}  ${ch?.name ?: ""}", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        QualityBadge(ch?.let(s::quality))
+                        Text("${ch?.number ?: ""}  ${ch?.name ?: ""}", color = Color.White.copy(alpha = 0.85f), fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        ch?.let(s::quality)?.let { InfoBadge(it, accent = true) }
+                        audio?.let { InfoBadge(stringResource(R.string.audio_language, it)) }
+                        if (cc) InfoBadge("CC")
+                        if (ch != null && ch.key in s.favorites) Icon(Icons.Filled.Star, stringResource(R.string.tab_favorites), tint = Accent, modifier = Modifier.size(20.dp))
                         if (s.sleepAt > 0) IconText(stringResource(R.string.sleep_left, ((s.sleepAt - now) / 60_000 + 1).toInt()), TimerIcon, Color.White.copy(alpha = 0.8f), 14.sp, iconSize = 16.dp)
                     }
-                    Text(prog?.title ?: stringResource(R.string.no_program), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(prog?.title ?: stringResource(R.string.no_program), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (prog != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(fmt.format(Date(prog.start)), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
-                        ProgressLine(prog, now, Modifier.weight(1f))
-                        Text(fmt.format(Date(prog.stop)), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
+                        Text(fmt.format(Date(prog.start)), color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                        ProgressLine(prog, now, Modifier.weight(1f), 5.dp)
+                        Text(fmt.format(Date(prog.stop)), color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                        Text(stringResource(R.string.time_left, ((prog.stop - now) / 60_000 + 1).toInt()), color = Color.White, fontSize = 15.sp)
                     }
-                    if (next != null) Text(
-                        stringResource(R.string.next_program, fmt.format(Date(next.start)), next.title),
-                        color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
                 }
-                Text(fmt.format(Date(now)), color = Color.White, fontSize = 26.sp, modifier = Modifier.align(Alignment.Top))
+                if (upcoming.isNotEmpty()) Row(Modifier.width(300.dp).height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.15f)))
+                    Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.coming_up), color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        for (p in upcoming) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(fmt.format(Date(p.start)), color = Accent, fontSize = 15.sp)
+                            Text(p.title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
-            // The channel list and what is used while watching; previous channel, sleep timer, audio, subtitles and stream info
-            // are under More. The row still scrolls if a narrow screen cannot fit them.
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Focusable({ s.overlay = Overlay.Sidebar }) { Label(stringResource(R.string.channels), Icons.Filled.Menu) }
-                Focusable(s::togglePlay, Modifier.focusRequester(firstFocus)) {
-                    if (s.paused || s.failed) Label(stringResource(R.string.play), Icons.Filled.PlayArrow) else Label(stringResource(R.string.pause), PauseIcon)
-                }
-                Focusable({ s.overlay = Overlay.Guide }) { Label(stringResource(R.string.guide), Icons.Filled.DateRange) }
-                Focusable({ s.overlay = Overlay.Search }) { Label(stringResource(R.string.search), Icons.Filled.Search) }
-                Focusable({ ch?.let(s::toggleFavorite) }) {
+            // Icons only on TV, the focused one also shows its name; on a phone (no focus to show it) every name is shown
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BarButton(s, stringResource(R.string.channels), Icons.Filled.Menu) { s.overlay = Overlay.Sidebar }
+                    if (s.paused || s.failed) BarButton(s, stringResource(R.string.play), Icons.Filled.PlayArrow, Modifier.focusRequester(firstFocus), onClick = s::togglePlay)
+                    else BarButton(s, stringResource(R.string.pause), PauseIcon, Modifier.focusRequester(firstFocus), onClick = s::togglePlay)
+                    BarButton(s, stringResource(R.string.guide), Icons.Filled.DateRange) { s.overlay = Overlay.Guide }
+                    BarButton(s, stringResource(R.string.search), Icons.Filled.Search) { s.overlay = Overlay.Search }
                     val fav = ch != null && ch.key in s.favorites
-                    Label(stringResource(if (fav) R.string.unfavorite else R.string.favorite), if (fav) Icons.Filled.Star else StarBorderIcon)
+                    BarButton(s, stringResource(if (fav) R.string.unfavorite else R.string.favorite), if (fav) Icons.Filled.Star else StarBorderIcon, tint = if (fav) Accent else null) { ch?.let(s::toggleFavorite) }
+                    BarButton(s, stringResource(R.string.more), BoltIcon) { s.overlay = Overlay.More }
+                    BarButton(s, stringResource(R.string.settings), Icons.Filled.Settings) { s.openSettings() }
                 }
-                Focusable({ s.overlay = Overlay.More }) { Label(stringResource(R.string.more), Icons.Filled.MoreVert) }
-                Focusable({ s.openSettings() }) { Label(stringResource(R.string.settings), Icons.Filled.Settings) }
+                if (s.isTv) Text(stringResource(R.string.remote_hint), color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, maxLines = 1)
             }
         }
     }
 }
+
+/** A round icon button on the info bar; its name shows beside the icon while it has the focus, or always on a phone. */
+@Composable
+private fun BarButton(s: TvState, label: String, icon: ImageVector, modifier: Modifier = Modifier, tint: Color? = null, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Focusable(onClick, modifier.onFocusChanged { focused = it.isFocused }) {
+        Box(Modifier.height(52.dp).widthIn(min = 52.dp), contentAlignment = Alignment.Center) { // same height focused or not
+            if (focused || !s.isTv) Label(label, icon)
+            else Icon(icon, contentDescription = label, tint = tint ?: fg(), modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** A tag on the info bar: picture quality (in the accent colour), audio language, CC. */
+@Composable
+private fun InfoBadge(text: String, accent: Boolean = false) = Text(
+    text, color = if (accent) Ink else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+    modifier = Modifier.background(if (accent) Accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+)
 
 @Composable
 private fun Sidebar(s: TvState) {
@@ -582,7 +626,7 @@ private fun StreamInfo(s: TvState) {
 internal fun QualityBadge(q: String?) {
     if (q == null) return
     Text(
-        q, color = fg(0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        q, color = fg(0.85f), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
         modifier = Modifier.background(fg(0.15f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }
