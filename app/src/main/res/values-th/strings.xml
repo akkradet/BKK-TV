@@ -107,6 +107,8 @@
     <string name="remote_hint">▲▼ เปลี่ยนช่อง · ◀ ▶ เลือกปุ่ม</string>
     <string name="on_now">กำลังฉาย</string>
     <string name="preview_guide_hint">▶ ไปที่ผังเพื่อตั้งเตือน · OK ดูช่องนี้ · กดค้าง เมนูช่อง</string>
+    <string name="aspect_fit_short">พอดีจอ</string>
+    <string name="quick_hint">◀ ▶ เลือก · OK เปิดตัวเลือก · BACK ปิด</string>
     <string name="dns_hint">DNS แปลงชื่อเซิร์ฟเวอร์เป็นที่อยู่ ถ้าใช้ DNS over HTTPS ผู้ให้บริการอินเทอร์เน็ตจะไม่เห็นชื่อที่แอปค้นหา และผ่านการบล็อกด้วย DNS ได้ ใช้กับเพลย์ลิสต์ ผังรายการ โลโก้ และสตรีม</string>
     <string name="dns_system">ค่าของระบบ</string>
     <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>
