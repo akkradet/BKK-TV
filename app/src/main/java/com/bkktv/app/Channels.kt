@@ -215,6 +215,20 @@ fun mergePlaylists(parts: List<Playlist>): Playlist {
     return Playlist(chs, parts.flatMap { it.epgUrls }.distinct())
 }
 
+/**
+ * Guide links of several playlists, at most [max]: each playlist's first link comes before any playlist's second
+ * (Q8-12), so a later playlist is not left without a guide because an earlier one names many.
+ */
+fun epgUrlsFor(perPlaylist: List<List<String>>, max: Int): List<String> {
+    val out = LinkedHashSet<String>()
+    var i = 0
+    while (out.size < max && perPlaylist.any { i < it.size }) {
+        for (l in perPlaylist) { if (out.size >= max) break; l.getOrNull(i)?.let(out::add) }
+        i++
+    }
+    return out.toList()
+}
+
 /** A group's name on screen: with several playlists on, the playlist's name in front ("Sport: Football"). */
 fun formatGroupLabel(group: String, several: Boolean, playlistName: (Int) -> String): String =
     if (several) playlistName(sourceOf(group)) + ": " + rawOf(group) else rawOf(group)

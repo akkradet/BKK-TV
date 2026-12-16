@@ -20,6 +20,8 @@
     <string name="no_tracks">No tracks available</string>
     <string name="loading">Loading…</string>
     <string name="load_error">Could not load playlist: %1$s</string>
+    <string name="epg_left_out">This playlist\'s guide is not loaded: the playlists that are on name more than %1$d guide links. Turn one off, or set one guide link per playlist.</string>
+    <string name="load_error_retry">Could not load the playlists: %1$s. Trying again in %2$d seconds.</string>
     <string name="play_error">Playback error: %1$s. Press OK on Play to retry</string>
     <string name="no_channel">No channel %1$d</string>
     <string name="no_playlist">Open Settings and add a playlist</string>

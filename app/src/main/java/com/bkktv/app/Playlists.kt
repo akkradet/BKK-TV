@@ -114,6 +114,7 @@ internal fun PlaylistPage(s: TvState) {
         EditRow(EditField.Epg, stringResource(R.string.epg_url), maskUrl(epg).ifEmpty { stringResource(R.string.epg_from_playlist) }, Icons.Filled.DateRange)
         if (exposesCredentials(url) || exposesCredentials(epg)) Hint(stringResource(R.string.cleartext_credentials_warning), Warn)
         s.playlistStatus[id]?.exceptionOrNull()?.let { e -> Hint(stringResource(R.string.load_error, e.message ?: e.javaClass.simpleName), Warn) }
+        if (pr.enabled && id in s.epgLeftOut) Hint(stringResource(R.string.epg_left_out, EPG_MAX_URLS), Warn)
         if (pr.enabled) SettingRow(stringResource(R.string.reload_all), icon = Icons.Filled.Refresh) { s.overlay = Overlay.None; s.reload() } // reloads them all
         SettingRow(stringResource(if (confirm) R.string.delete_confirm else R.string.delete_playlist), icon = Icons.Filled.Delete) {
             if (confirm) { s.overlay = Overlay.Settings; s.returnRow = ADD_ROW; s.deletePlaylist(id) } else confirm = true

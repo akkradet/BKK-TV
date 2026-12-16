@@ -119,4 +119,13 @@ class MergeTest {
         val moved = old.copy(url = "http://a/2", key = sourceKey(1, "http://a/2"))
         assertEquals(moved, sameChannel(listOf(other, moved), old))
     }
+
+    @Test fun everyPlaylistGetsItsFirstGuideLinkFirst() { // Q8-12
+        val a = listOf("http://a/1.xml", "http://a/2.xml", "http://a/3.xml")
+        val b = listOf("http://b/1.xml")
+        assertEquals(listOf("http://a/1.xml", "http://b/1.xml", "http://a/2.xml"), epgUrlsFor(listOf(a, b), 3))
+        assertEquals(listOf("http://a/1.xml", "http://b/1.xml"), epgUrlsFor(listOf(a, b), 2))
+        assertEquals(listOf("http://a/1.xml"), epgUrlsFor(listOf(listOf("http://a/1.xml"), listOf("http://a/1.xml")), 5)) // shared link once
+        assertEquals(emptyList<String>(), epgUrlsFor(listOf(emptyList(), emptyList()), 5))
+    }
 }

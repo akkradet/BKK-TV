@@ -55,7 +55,7 @@ class Epg private constructor(private val parts: List<Part>) {
 fun floorHalfHour(t: Long) = t - Math.floorMod(t, 1_800_000L)
 
 /** L3: how many EPG urls of one playlist are fetched and merged. */
-const val EPG_MAX_URLS = 5
+const val EPG_MAX_URLS = 10 // shared by every playlist that is on (MAX_PLAYLISTS); the programme caps bound the memory
 
 private val TIME = Regex("""^(\d{8,14})\s*([+-]\d{4})?""")
 

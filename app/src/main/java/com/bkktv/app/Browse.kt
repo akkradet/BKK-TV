@@ -333,7 +333,7 @@ internal fun HiddenList(s: TvState) {
             }
             items(chs, key = { "c" + it.key }) { ch ->
                 Focusable({ s.unhide(ch.key) }, Modifier.fillMaxWidth().then(if (groups.isEmpty() && ch == chs.first()) Modifier.focusRequester(first) else Modifier)) {
-                    Label("${ch.number}  ${ch.name}")
+                    Label("${ch.number}  ${ch.name}" + (s.keyCaption(ch.key)?.let { "  ·  $it" } ?: ""))
                 }
             }
         }

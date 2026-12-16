@@ -20,6 +20,8 @@
     <string name="no_tracks">ไม่มีแทร็กให้เลือก</string>
     <string name="loading">กำลังโหลด…</string>
     <string name="load_error">โหลดเพลย์ลิสต์ไม่สำเร็จ: %1$s</string>
+    <string name="epg_left_out">ผังรายการของเพลย์ลิสต์นี้ไม่ได้โหลด เพราะเพลย์ลิสต์ที่เปิดอยู่มีลิงก์ผังรายการรวมเกิน %1$d ลิงก์ ปิดบางเพลย์ลิสต์ หรือใส่ลิงก์ผังรายการให้เพลย์ลิสต์ละลิงก์เดียว</string>
+    <string name="load_error_retry">โหลดเพลย์ลิสต์ไม่สำเร็จ: %1$s จะลองใหม่ใน %2$d วินาที</string>
     <string name="play_error">เล่นไม่สำเร็จ: %1$s กด OK ที่ปุ่มเล่นเพื่อลองใหม่</string>
     <string name="no_channel">ไม่มีช่อง %1$d</string>
     <string name="no_playlist">ไปที่ตั้งค่าแล้วเพิ่มเพลย์ลิสต์</string>

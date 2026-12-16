@@ -59,6 +59,10 @@ enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo
 /** Playlists that can be saved; each one that is on is fetched and held in memory, one after another (S8-2). */
 const val MAX_PLAYLISTS = 10
 
+/** When every playlist fails to load, the next try comes after this, then twice as long each time up to the max. */
+const val LOAD_RETRY_FIRST_MS = 10_000L
+const val LOAD_RETRY_MAX_MS = 2 * 60_000L
+
 /** [TvState.returnRow] for the "Add playlist" row. */
 const val ADD_ROW = -1
 
@@ -164,6 +168,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     }
     var profiles by mutableStateOf(emptyList<Profile>()) // saved playlists that have a link, on or off
     var playlistStatus by mutableStateOf(emptyMap<Int, Result<Int>>()) // last load of each playlist that is on: channels, or the error
+    var epgLeftOut by mutableStateOf(emptySet<Int>()) // playlists whose guide links did not fit in EPG_MAX_URLS
     private var parts by mutableStateOf(emptyMap<Int, Playlist>()) // the playlists on screen, in order, keys from fromSource
     private var playlistGen = 0 // bumped by reload(), so a background refresh from before it is dropped
     var lockedGroups by mutableStateOf(emptySet<String>()) // groups that need the PIN
@@ -380,6 +385,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     /** A group's name on screen; with several playlists on, the playlist's name comes first. */
     fun groupLabel(g: String) = formatGroupLabel(g, parts.size > 1, ::playlistName)
+
+    /** The playlist a channel key comes from, for lists that mix playlists; null with one playlist on. */
+    fun keyCaption(key: String): String? = if (parts.size > 1) playlistName(sourceOf(key)) else null
 
     /** The playlist a group comes from, as a small line under its name in the rail; null with one playlist on. */
     fun groupCaption(g: String): String? = if (parts.size > 1) playlistName(sourceOf(g)) else null
@@ -635,17 +643,24 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
                 overlayForEmptyPlaylist(overlay, store.lockSettings && !unlocked)?.let { settingsSection = SEC_PLAYLIST; overlay = it }
                 return@launch
             }
-            val results = ArrayList<Pair<Int, Result<Playlist>>>() // S8-2: one at a time, so only one file is parsed at once
-            for (pr in on) { results += pr.id to load { fetchPlaylist(store.playlistUrlOf(pr.id)) }; if (gen != playlistGen) return@launch }
-            playlistStatus = results.associate { (id, r) -> id to r.map { it.channels.size } }
-            val ok = results.mapNotNull { (id, r) -> r.getOrNull()?.let { id to fromSource(id, it) } }
-            if (ok.isEmpty()) {
+            var ok = emptyList<Pair<Int, Playlist>>()
+            var wait = LOAD_RETRY_FIRST_MS
+            while (true) {
+                val results = ArrayList<Pair<Int, Result<Playlist>>>() // S8-2: one at a time, so only one file is parsed at once
+                for (pr in on) { results += pr.id to load { fetchPlaylist(store.playlistUrlOf(pr.id)) }; if (gen != playlistGen) return@launch }
+                playlistStatus = results.associate { (id, r) -> id to r.map { it.channels.size } }
+                ok = results.mapNotNull { (id, r) -> r.getOrNull()?.let { id to fromSource(id, it) } }
+                if (ok.isNotEmpty()) break
                 // Q8-3: nothing of the old list stays (it may hold a playlist just turned off or deleted)
                 parts = emptyMap()
                 if (channels.isNotEmpty()) { val o = overlay; resetState(); overlay = o }
+                // every one failed, e.g. a TV that opens the app as it starts, before its network is up: try again by
+                // itself, a little later each time; a reload() (Settings, a restore) cancels this
                 val e = results.first().second.exceptionOrNull()
-                message = ctx.getString(R.string.load_error, e?.message ?: e?.javaClass?.simpleName.orEmpty())
-                return@launch
+                message = ctx.getString(R.string.load_error_retry, e?.message ?: e?.javaClass?.simpleName.orEmpty(), (wait / 1000).toInt())
+                delay(wait)
+                wait = minOf(wait * 2, LOAD_RETRY_MAX_MS)
+                message = ctx.getString(R.string.loading)
             }
             parts = LinkedHashMap(ok.toMap())
             val playlist = mergePlaylists(ok.map { it.second })
@@ -675,9 +690,11 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
      * by have changed. Q6-10: a playlist refresh calls it too, so added channels get a guide.
      */
     private fun startEpg(playlist: Playlist) {
-        // each playlist's own guide link, else the ones its file names (url-tvg)
-        val urls = parts.flatMap { (id, pl) -> store.epgUrlOf(id).takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: pl.epgUrls }
-            .distinct().take(EPG_MAX_URLS)
+        // each playlist's own guide link, else the ones its file names (url-tvg); every playlist gets its first link
+        // before any gets a second, and one that gets none says so on its page
+        val per = parts.map { (id, pl) -> id to (store.epgUrlOf(id).takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: pl.epgUrls) }
+        val urls = epgUrlsFor(per.map { it.second }, EPG_MAX_URLS)
+        epgLeftOut = per.filter { (_, l) -> l.isNotEmpty() && l.none { it in urls } }.mapTo(HashSet()) { it.first }
         val gen = epgGen
         scope.launch {
             // R4-2: keep only the playlist's channels, so the EPG caps count only guide data that can be shown.
