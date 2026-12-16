@@ -4,40 +4,40 @@ import android.content.Context
 import java.security.SecureRandom
 
 /**
- * SharedPreferences-backed settings. Everything about one playlist (urls, favorites, order, recent, hidden, locks,
- * reminders, badges) lives under that playlist's [profileKey]; profile 0 keeps the original un-prefixed keys, so data
- * saved before there were several playlists stays where it was. Autostart and the PIN are app-wide.
+ * SharedPreferences-backed settings. Each playlist keeps its urls under its [profileKey]; everything about channels
+ * (favorites, order, recent, hidden, locks, reminders, badges) is shared by all the playlists, which show as one list,
+ * under the bare names playlist 0 always used. Autostart and the PIN are app-wide.
  */
 class Store(ctx: Context) {
     private val p = ctx.getSharedPreferences("bkktv", Context.MODE_PRIVATE)
 
-    /** The playlist in use. */
-    var active: Int
-        get() = p.getInt("active", 0)
-        set(v) = p.edit().putInt("active", v).apply()
-    private fun k(name: String) = profileKey(active, name)
-
     fun profiles(): List<Profile> = parseProfiles(p.getString("profiles", "").orEmpty())
     fun saveProfiles(l: List<Profile>) = p.edit().putString("profiles", formatProfiles(l)).apply()
     fun playlistUrlOf(id: Int): String = p.getString(profileKey(id, "playlist"), "").orEmpty()
+    fun setPlaylistUrl(id: Int, v: String) = p.edit().putString(profileKey(id, "playlist"), v.trim()).apply()
+    fun epgUrlOf(id: Int): String = p.getString(profileKey(id, "epg"), "").orEmpty()
+    fun setEpgUrl(id: Int, v: String) = p.edit().putString(profileKey(id, "epg"), v.trim()).apply()
 
-    /** Drops every key of playlist [id]. Playlist 0's keys have no prefix, so they are listed by name. */
+    /** Drops playlist [id]'s urls (its channels' entries in the shared lists are the caller's to drop). */
     fun deleteProfileData(id: Int) {
-        val gone: (String) -> Boolean = if (id == 0) { key -> key in PROFILE_KEYS || key.startsWith("order_") }
-            else { key -> key.startsWith(profileKey(id, "")) }
+        val gone: (String) -> Boolean = if (id == 0) { key -> key == "playlist" || key == "epg" } else { key -> key.startsWith(profileKey(id, "")) }
         p.edit().apply { p.all.keys.filter(gone).forEach { remove(it) } }.apply()
     }
 
-    private companion object {
-        val PROFILE_KEYS = setOf("playlist", "epg", "last", "fav", "heights", "ids", "recent", "hidden", "hidden_groups", "locked_groups", "reminders", "aspect")
+    /** Once: playlists 1, 2… move their channel lists into the shared ones ([mergedProfilePrefs]). */
+    fun migrateToMerged() {
+        if (p.getBoolean("merged", false)) return
+        val (put, drop) = mergedProfilePrefs(p.all, profiles())
+        p.edit().apply {
+            drop.forEach { remove(it) }
+            put.forEach { (k, v) -> putString(k, v) }
+            remove("active")
+            putBoolean("merged", true)
+        }.commit()
     }
 
-    var playlistUrl: String
-        get() = p.getString(k("playlist"), "").orEmpty()
-        set(v) = p.edit().putString(k("playlist"), v.trim()).apply()
-    var epgUrl: String
-        get() = p.getString(k("epg"), "").orEmpty()
-        set(v) = p.edit().putString(k("epg"), v.trim()).apply()
+    private fun k(name: String) = name
+
     var lastChannel: String
         get() = p.getString(k("last"), "").orEmpty()
         set(v) = p.edit().putString(k("last"), v).apply()

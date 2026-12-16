@@ -269,7 +269,7 @@ internal fun SearchScreen(s: TvState) {
                             AsyncImage(ch.logo, null, s.images, Modifier.size(32.dp), contentScale = ContentScale.Fit)
                             Text("${ch.number}", color = fg(0.6f), fontSize = 14.sp, modifier = Modifier.width(40.dp))
                             Text(ch.name, color = fg(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            ch.group?.let { Text(it, color = fg(0.6f), fontSize = 13.sp, maxLines = 1) }
+                            ch.group?.let { Text(s.groupLabel(it), color = fg(0.6f), fontSize = 13.sp, maxLines = 1) }
                         }
                     }
                 }
@@ -306,9 +306,9 @@ internal fun ChannelMenu(s: TvState) {
         }
         Focusable({ s.hide(ch); s.overlay = Overlay.Sidebar }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.hide_channel), VisibilityOffIcon) }
         ch.group?.let { g ->
-            Focusable({ s.hideGroup(g); s.overlay = Overlay.Sidebar }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.hide_group, g), FolderIcon) }
+            Focusable({ s.hideGroup(g); s.overlay = Overlay.Sidebar }, Modifier.fillMaxWidth()) { Label(stringResource(R.string.hide_group, s.groupLabel(g)), FolderIcon) }
             Focusable({ s.toggleGroupLock(g) }, Modifier.fillMaxWidth()) {
-                Label(stringResource(if (g in s.lockedGroups) R.string.unlock_group else R.string.lock_group, g), Icons.Filled.Lock)
+                Label(stringResource(if (g in s.lockedGroups) R.string.unlock_group else R.string.lock_group, s.groupLabel(g)), Icons.Filled.Lock)
             }
         }
         Focusable({ s.overlay = Overlay.Sidebar }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
@@ -328,7 +328,7 @@ internal fun HiddenList(s: TvState) {
         LazyColumn(Modifier.heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(groups, key = { "g$it" }) { g ->
                 Focusable({ s.unhideGroup(g) }, Modifier.fillMaxWidth().then(if (g == groups.first()) Modifier.focusRequester(first) else Modifier)) {
-                    Label(stringResource(R.string.group_label, g), FolderIcon)
+                    Label(stringResource(R.string.group_label, s.groupLabel(g)), FolderIcon)
                 }
             }
             items(chs, key = { "c" + it.key }) { ch ->

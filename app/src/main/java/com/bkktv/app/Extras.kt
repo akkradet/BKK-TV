@@ -113,39 +113,6 @@ internal fun SleepDialog(s: TvState) {
     }
 }
 
-/** The saved playlists: OK switches, Delete (pressed twice) removes one; the one in use cannot be deleted. */
-@Composable
-internal fun PlaylistsDialog(s: TvState) {
-    val first = remember { FocusRequester() }
-    var confirm by remember { mutableStateOf<Int?>(null) } // the playlist whose Delete was pressed once
-    val add = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    val active = s.store.active
-    Dialog(stringResource(R.string.playlists_title), Icons.AutoMirrored.Filled.List) {
-        LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(s.profiles, key = { it.id }) { pr ->
-                val i = s.profiles.indexOf(pr)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val last = pr == s.profiles.last() // DOWN from the last one goes to Add, not to the nearer Close
-                    Focusable({ s.openProfile(pr.id) }, Modifier.weight(1f).then(if (pr.id == active) Modifier.focusRequester(first) else Modifier)
-                        .then(if (last) Modifier.focusProperties { down = add } else Modifier)) {
-                        val url = s.store.playlistUrlOf(pr.id)
-                        val name = pr.name.ifEmpty { hostOf(url) }.ifEmpty { stringResource(R.string.playlist_n, i + 1) }
-                        OptionRow(name, if (url.isEmpty()) stringResource(R.string.no_link_yet) else null, selected = pr.id == active)
-                    }
-                    if (pr.id != active) Focusable({ if (confirm == pr.id) { confirm = null; s.deleteProfile(pr.id) } else confirm = pr.id }) {
-                        Label(stringResource(if (confirm == pr.id) R.string.delete_confirm else R.string.delete), Icons.Filled.Delete)
-                    }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Focusable({ s.addProfile() }, Modifier.focusRequester(add)) { Label(stringResource(R.string.add_playlist), Icons.Filled.Add) }
-            Focusable({ s.overlay = Overlay.Settings }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
-        }
-    }
-}
-
 /** "news.example.com" from a playlist URL, without any login in it. */
 internal fun hostOf(url: String) = maskUrl(url).substringAfter("://").removeSuffix("/…")
 

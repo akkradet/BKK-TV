@@ -153,22 +153,63 @@ fun searchChannels(channels: List<Channel>, query: String): List<Channel> {
     return channels.filter { (n != null && it.number == n) || it.name.contains(q, ignoreCase = true) }
 }
 
-/** One saved playlist; [name] may be empty, then the UI names it after the playlist's host. */
-data class Profile(val id: Int, val name: String)
+/** One saved playlist; [name] may be empty, then the UI names it after the playlist's host. Off playlists are not loaded. */
+data class Profile(val id: Int, val name: String, val enabled: Boolean = true)
 
 /** The preference key [name] of playlist [id]; playlist 0 uses the bare name (data from before several playlists). */
 fun profileKey(id: Int, name: String) = if (id == 0) name else "p$id.$name"
 
-/** "id<TAB>name" lines to profiles, by id; nothing saved yet means the one original playlist, 0. */
+/** "id<TAB>name<TAB>on|off" lines to profiles, by id; nothing saved yet means the one original playlist, 0. */
 fun parseProfiles(s: String): List<Profile> {
     val l = s.lines().mapNotNull { line ->
-        val id = line.substringBefore('\t').toIntOrNull() ?: return@mapNotNull null
-        Profile(id, line.substringAfter('\t', ""))
+        val f = line.split('\t')
+        val id = f[0].toIntOrNull() ?: return@mapNotNull null
+        Profile(id, f.getOrElse(1) { "" }, f.getOrNull(2) != "off")
     }.distinctBy { it.id }.sortedBy { it.id }
     return l.ifEmpty { listOf(Profile(0, "")) }
 }
 
-fun formatProfiles(l: List<Profile>) = l.joinToString("\n") { fields(it.id.toString(), it.name) }
+fun formatProfiles(l: List<Profile>) = l.joinToString("\n") { fields(it.id.toString(), it.name, if (it.enabled) "on" else "off") }
+
+/*
+ * All the playlists that are on show as one channel list. A channel key or group from playlist 0 is the bare url or
+ * group-title, as before there were several playlists, so its favorites, order, hidden channels and locks stay valid;
+ * another playlist's are prefixed with "<id><US>", so the same url or group in two playlists stays two.
+ */
+private const val SOURCE_SEP = '\u001F'
+
+/** [raw] (a channel key or a group-title) as it is known in the merged list. */
+fun sourceKey(source: Int, raw: String) = if (source == 0) raw else "$source$SOURCE_SEP$raw"
+
+/** The playlist a merged channel key or group comes from. */
+fun sourceOf(key: String): Int {
+    val i = key.indexOf(SOURCE_SEP)
+    return if (i <= 0) 0 else key.substring(0, i).toIntOrNull() ?: 0
+}
+
+/** A merged key or group without its playlist prefix. */
+fun rawOf(key: String): String {
+    val i = key.indexOf(SOURCE_SEP)
+    return if (i <= 0 || key.substring(0, i).toIntOrNull() == null) key else key.substring(i + 1)
+}
+
+/** [pl]'s channels with keys and groups in [source]'s namespace. */
+fun fromSource(source: Int, pl: Playlist): Playlist =
+    if (source == 0) pl else pl.copy(channels = pl.channels.map { it.copy(key = sourceKey(source, it.key), group = it.group?.let { g -> sourceKey(source, g) }) })
+
+/**
+ * One channel list from several playlists (already [fromSource]), in the order given. With more than one, numbers run
+ * 1..n across them all, so the number keys reach every channel; one playlist keeps its own numbers.
+ */
+fun mergePlaylists(parts: List<Playlist>): Playlist {
+    if (parts.size == 1) return parts[0]
+    val chs = parts.flatMap { it.channels }.mapIndexed { i, ch -> ch.copy(number = i + 1) }
+    return Playlist(chs, parts.flatMap { it.epgUrls }.distinct())
+}
+
+/** A group's name on screen: with several playlists on, the playlist's name in front ("Sport: Football"). */
+fun groupLabel(group: String, several: Boolean, playlistName: (Int) -> String): String =
+    if (several) playlistName(sourceOf(group)) + ": " + rawOf(group) else rawOf(group)
 
 fun nextProfileId(l: List<Profile>) = (l.maxOfOrNull { it.id } ?: 0) + 1
 
@@ -204,3 +245,32 @@ fun isPin(s: String) = s.length == 4 && s.all { it in '0'..'9' }
 /** SHA-256 of salt and PIN, hex. A 4-digit PIN is a lock for children, not a secret: hashing keeps it out of plain prefs. */
 fun pinHash(pin: String, salt: String): String =
     java.security.MessageDigest.getInstance("SHA-256").digest("$salt:$pin".toByteArray()).joinToString("") { "%02x".format(it) }
+
+/** Per-channel lists that each playlist used to keep under its own [profileKey]; now one shared list each. */
+private val MERGED_LISTS = listOf("fav", "recent", "hidden", "hidden_groups", "locked_groups")
+
+/**
+ * The preference changes that move playlists 1, 2… from their own channel lists to the shared ones (playlist 0's
+ * stay as they are): favorites, recent, hidden channels and groups, group locks and channel order are carried over
+ * with [sourceKey]s; badges, picture sizes, reminders and the last channel of those playlists are dropped. Their
+ * urls stay. Returns the strings to write and the keys to remove.
+ */
+fun mergedProfilePrefs(all: Map<String, *>, profiles: List<Profile>): Pair<Map<String, String>, Set<String>> {
+    fun lines(k: String) = (all[k] as? String).orEmpty().lines().filter { it.isNotEmpty() }
+    val out = LinkedHashMap<String, MutableList<String>>()
+    fun add(k: String, l: List<String>) { if (l.isNotEmpty()) out.getOrPut(k) { lines(k).toMutableList() }.addAll(l) }
+    val remove = HashSet<String>()
+    for (pr in profiles) {
+        val id = pr.id
+        if (id == 0) continue
+        for (n in MERGED_LISTS) add(n, lines(profileKey(id, n)).map { sourceKey(id, it) })
+        val orderPrefix = profileKey(id, "order_")
+        for (k in all.keys.filter { it.startsWith(orderPrefix) }) {
+            val cat = k.removePrefix(orderPrefix) // all, fav or g:<group>
+            add("order_" + if (cat.startsWith("g:")) "g:" + sourceKey(id, cat.removePrefix("g:")) else cat, lines(k).map { sourceKey(id, it) })
+        }
+        val keep = setOf(profileKey(id, "playlist"), profileKey(id, "epg"))
+        remove += all.keys.filter { it.startsWith(profileKey(id, "")) && it !in keep }
+    }
+    return out.mapValues { (_, l) -> l.distinct().joinToString("\n") } to remove
+}

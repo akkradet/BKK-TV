@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -166,59 +167,25 @@ internal fun Hint(text: String, color: Color = Color.White.copy(alpha = 0.65f)) 
 
 @Composable
 private fun PlaylistSection(s: TvState) {
-    val url = s.store.playlistUrl
-    val epg = s.store.epgUrl
     val ctx = LocalContext.current
     val canPick = remember { hasFilePicker(ctx) }
     var status by remember { mutableStateOf<String?>(null) }
     val restore = rememberRestorePicker(s) { status = it }
+    val none = s.profiles.isEmpty()
     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // no link yet (a new install, or a reinstall that lost the settings): type one in, or bring a backup back
-            if (url.isEmpty()) Hint(stringResource(when { canPick -> R.string.playlist_empty; s.isTv -> R.string.playlist_empty_phone; else -> R.string.playlist_empty_link }), Accent)
-            SettingRow(stringResource(R.string.playlist_url), maskUrl(url).ifEmpty { stringResource(R.string.not_set) }) { s.editUrl(epg = false) }
-            if (url.isEmpty() && canPick) SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh, onClick = restore)
+            // no playlist yet (a new install, or a reinstall that lost the settings): add one, or bring a backup back
+            if (none) Hint(stringResource(when { canPick -> R.string.playlist_empty; s.isTv -> R.string.playlist_empty_phone; else -> R.string.playlist_empty_link }), Accent)
+            else if (s.profiles.count { it.enabled } > 1) Hint(stringResource(R.string.playlists_merged_hint))
+            // a check on each playlist that is on; OK opens its page
+            for (pr in s.profiles) SettingRow(s.playlistName(pr.id), playlistSummary(s, pr), selected = pr.enabled) { s.openPlaylist(pr.id) }
+            SettingRow(stringResource(R.string.add_playlist), icon = Icons.Filled.Add) { s.overlay = Overlay.AddPlaylist }
+            if (none && canPick) SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh, onClick = restore)
             status?.let { Hint(it, Accent) }
-            SettingRow(stringResource(R.string.epg_url), maskUrl(epg).ifEmpty { stringResource(R.string.epg_from_playlist) }) { s.editUrl(epg = true) }
-            SettingRow(stringResource(R.string.switch_playlist), stringResource(R.string.count_items, s.profiles.size)) { s.overlay = Overlay.Playlists }
-            SettingRow(stringResource(R.string.reload)) { s.overlay = Overlay.None; s.reload() }
-            if (exposesCredentials(url) || exposesCredentials(epg)) Hint(stringResource(R.string.cleartext_credentials_warning), Warn)
+            if (s.profiles.any { it.enabled }) SettingRow(stringResource(R.string.reload_all), icon = Icons.Filled.Refresh) { s.overlay = Overlay.None; s.reload() }
             if (s.isTv) SettingRow(stringResource(R.string.section_phone), stringResource(R.string.phone_input_hint), icon = PhoneIcon, on = s.phoneQr) { s.phoneQr = !s.phoneQr }
         }
         if (s.isTv && s.phoneQr) PhoneInput(s.remoteUrl)
-    }
-}
-
-/** Typing the playlist or guide URL. The keyboard opens with it and its Done key saves; BACK leaves the URL as it was. */
-@Composable
-internal fun UrlDialog(s: TvState) {
-    val epg = s.editingEpg
-    val saved = if (epg) s.store.epgUrl else s.store.playlistUrl
-    var value by remember { mutableStateOf(TextFieldValue(saved, TextRange(saved.length))) } // cursor at the end
-    val text = value.text
-    val field = remember { FocusRequester() }
-    val fm = LocalFocusManager.current
-    LaunchedEffect(Unit) { runCatching { field.requestFocus() } }
-    fun save() {
-        if (text.trim() == saved) { s.overlay = s.urlReturn; return }
-        if (epg) s.store.epgUrl = text else s.store.playlistUrl = text
-        s.overlay = Overlay.None
-        s.reload()
-    }
-    // at the top, clear of the on-screen keyboard
-    Box(Modifier.fillMaxSize().background(ScreenColor), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(stringResource(if (epg) R.string.epg_url else R.string.playlist_url), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            OutlinedTextField(
-                value, { value = it }, Modifier.fillMaxWidth().focusRequester(field).upDownLeaves(fm), singleLine = true, placeholder = { Text("https://") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { save() }),
-            )
-            if (exposesCredentials(text)) IconText(stringResource(R.string.cleartext_credentials_warning), Icons.Filled.Warning, Warn, 14.sp, iconSize = 18.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Focusable({ save() }) { Label(stringResource(R.string.save)) }
-                Focusable({ s.overlay = s.urlReturn }) { Label(stringResource(R.string.cancel)) }
-            }
-        }
     }
 }
 

@@ -212,11 +212,12 @@ fun TvApp(s: TvState) {
             Overlay.Hidden -> HiddenList(s)
             Overlay.Pin -> PinDialog(s)
             Overlay.Sleep -> SleepDialog(s)
-            Overlay.Playlists -> PlaylistsDialog(s)
+            Overlay.PlaylistPage -> PlaylistPage(s)
+            Overlay.AddPlaylist -> AddPlaylistScreen(s)
             Overlay.Reminder -> ReminderDialog(s)
             Overlay.More -> MoreDialog(s)
             Overlay.Aspect -> AspectDialog(s)
-            Overlay.Url -> UrlDialog(s)
+            Overlay.Url -> PlaylistTextDialog(s)
             Overlay.None -> {}
         }
         // drawn after the overlay so the sidebar cannot hide it; not over Settings or the centred dialogs
@@ -413,18 +414,19 @@ private fun Sidebar(s: TvState) {
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     var focused by remember { mutableStateOf<Channel?>(null) } // the channel the preview beside the list shows
 
+    // a group's own name, with the playlist it comes from on a small line under it when several are on
     val tabs = listOf(
-        stringResource(R.string.tab_all) to Icons.AutoMirrored.Filled.List,
-        stringResource(R.string.tab_favorites) to Icons.Filled.Star,
-        stringResource(R.string.tab_recent) to HistoryIcon,
-    ) + s.shownGroups().map { it to FolderIcon }
+        Triple(stringResource(R.string.tab_all), null, Icons.AutoMirrored.Filled.List),
+        Triple(stringResource(R.string.tab_favorites), null, Icons.Filled.Star),
+        Triple(stringResource(R.string.tab_recent), null, HistoryIcon),
+    ) + s.shownGroups().map { Triple(rawOf(it), s.groupCaption(it), FolderIcon) }
     CompositionLocalProvider(LocalIdleFill provides Color.Transparent) { Row {
     // categories: moving onto one shows its channels; OK or RIGHT steps into them
     LazyColumn(
         Modifier.width(200.dp).fillMaxHeight().background(ScreenColor).upDownStays().focusGroup().padding(horizontal = 10.dp), railState,
         contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        itemsIndexed(tabs) { i, (label, icon) ->
+        itemsIndexed(tabs) { i, (label, caption, icon) ->
             fun pick() { if (s.tab != i) { s.moving = null; s.tab = i } }
             Focusable(
                 { if (s.tab == i) toList() else pick() },
@@ -436,14 +438,17 @@ private fun Sidebar(s: TvState) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, contentDescription = null, tint = fg(0.8f), modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text(label, color = fg(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column {
+                        Text(label, color = fg(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (caption != null) Text(caption, color = fg(0.6f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
     }
     Column(Modifier.width(380.dp).fillMaxHeight().background(Panel).padding(start = 12.dp, end = 12.dp, top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (moving != null) IconText(stringResource(R.string.move_hint), SwapVertIcon, Accent, 15.sp, iconSize = 18.dp)
-        else Text("${tabs.getOrNull(s.tab)?.first.orEmpty()}  ·  ${list.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
+        else Text("${s.shownGroups().getOrNull(s.tab - TAB_GROUPS)?.let(s::groupLabel) ?: tabs.getOrNull(s.tab)?.first.orEmpty()}  ·  ${list.size}", color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
         if (list.isEmpty()) Text(stringResource(if (s.tab == TAB_RECENT) R.string.no_recent else R.string.no_favorites), color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(12.dp))
         LazyColumn(Modifier.upDownStays().focusGroup(), state, contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(list, key = { it.key }) { ch ->

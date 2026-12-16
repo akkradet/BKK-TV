@@ -147,7 +147,7 @@ internal fun ChannelPreview(s: TvState, ch: Channel, now: Long, modifier: Modifi
             AsyncImage(ch.logo, null, s.images, Modifier.size(64.dp), contentScale = ContentScale.Fit)
             Column {
                 Text("${ch.number}  ${ch.name}", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                ch.group?.let { Text(it, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) }
+                ch.group?.let { Text(s.groupLabel(it), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) }
             }
         }
         if (prog == null) Text(stringResource(R.string.no_program), color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp)

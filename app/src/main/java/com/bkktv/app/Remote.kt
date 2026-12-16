@@ -123,7 +123,7 @@ fun parseForm(s: String): Map<String, String> = s.split('&').filter { it.isNotEm
 
 private fun sameToken(a: String?, b: String) = a != null && MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
-private fun isHttpUrl(u: String) = (u.startsWith("http://", true) || u.startsWith("https://", true)) && u.substringAfter("//").isNotEmpty() && u.none { it.isWhitespace() }
+internal fun isHttpUrl(u: String) = (u.startsWith("http://", true) || u.startsWith("https://", true)) && u.substringAfter("//").isNotEmpty() && u.none { it.isWhitespace() }
 
 /** "scheme://host/…": enough to recognise a saved URL without showing its credentials (S6-3). */
 fun maskUrl(u: String): String {

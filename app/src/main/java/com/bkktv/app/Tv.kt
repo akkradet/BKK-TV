@@ -32,6 +32,8 @@ import coil.disk.DiskCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -47,13 +49,17 @@ const val SEC_BACKUP = 3
 const val SEC_ABOUT = 4
 
 /**
- * What a playlist without a link opens once it has loaded: Settings on its Playlist section, unless the link dialog is
- * already open (openProfile) or Settings is locked and not unlocked (S7-2). Null keeps the overlay as it is.
+ * What the app opens when no playlist is on: Settings on its Playlist section, where one is added, but only over the
+ * plain picture (not over a playlist page or the add steps the user is in), and never past a locked Settings (S7-2).
+ * Null keeps the overlay as it is.
  */
 fun overlayForEmptyPlaylist(current: Overlay, settingsLocked: Boolean): Overlay? =
-    if (current == Overlay.Url || settingsLocked) null else Overlay.Settings
+    if (current != Overlay.None || settingsLocked) null else Overlay.Settings
 
-enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, Playlists, Reminder, More, Aspect, Url }
+enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, PlaylistPage, AddPlaylist, Reminder, More, Aspect, Url }
+
+/** What [Overlay.Url] edits on the playlist [TvState.pageId]. */
+enum class EditField { Url, Epg, Name }
 
 enum class PinMode { Verify, New, Confirm }
 
@@ -117,7 +123,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             store.importAll(m)
             dnsMode = store.dnsMode; AppDns.mode = dnsMode
             unlocked = false; pinVersion++
-            resetForProfile() // closes Settings
+            resetState() // closes Settings
             reload()
         }
         return true
@@ -152,7 +158,10 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         dnsMode = mode; store.dnsMode = mode; AppDns.mode = mode
         scope.launch(Dispatchers.IO) { dropConnections() }
     }
-    var profiles by mutableStateOf(listOf(Profile(0, ""))) // saved playlists
+    var profiles by mutableStateOf(emptyList<Profile>()) // saved playlists that have a link, on or off
+    var playlistStatus by mutableStateOf(emptyMap<Int, Result<Int>>()) // last load of each playlist that is on: channels, or the error
+    private var parts by mutableStateOf(emptyMap<Int, Playlist>()) // the playlists on screen, in order, keys from fromSource
+    private var playlistGen = 0 // bumped by reload(), so a background refresh from before it is dropped
     var lockedGroups by mutableStateOf(emptySet<String>()) // groups that need the PIN
     var unlocked by mutableStateOf(false) // the PIN was given since the app was last in the foreground
     var pinMode by mutableStateOf(PinMode.Verify)
@@ -223,8 +232,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             digits.isNotEmpty() -> cancelDigits()
             moving != null -> moving = null
             overlay == Overlay.ChannelMenu -> overlay = Overlay.Sidebar
-            overlay == Overlay.Url -> overlay = urlReturn
-            overlay == Overlay.Hidden || overlay == Overlay.Playlists -> overlay = Overlay.Settings
+            overlay == Overlay.Url -> overlay = Overlay.PlaylistPage
+            overlay == Overlay.Hidden || overlay == Overlay.PlaylistPage || overlay == Overlay.AddPlaylist -> overlay = Overlay.Settings
             overlay == Overlay.Pin -> { pinAction = null; newPin = ""; overlay = if (pinMode == PinMode.Verify) Overlay.None else Overlay.Settings }
             overlay == Overlay.Reminder -> dismissReminder()
             else -> overlay = Overlay.None
@@ -245,11 +254,12 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         pinMode = PinMode.Verify; pinAction = action; overlay = Overlay.Pin
     }
 
-    var editingEpg = false // which URL Overlay.Url edits
+    var pageId by mutableIntStateOf(-1) // the playlist Overlay.PlaylistPage shows
         private set
-    var urlReturn = Overlay.Settings // where BACK or Cancel in the link dialog goes (Q7-9)
+    var editField = EditField.Url // what Overlay.Url edits on that playlist
         private set
-    fun editUrl(epg: Boolean, from: Overlay = Overlay.Settings) { editingEpg = epg; urlReturn = from; overlay = Overlay.Url }
+    fun openPlaylist(id: Int) { pageId = id; overlay = Overlay.PlaylistPage }
+    fun edit(field: EditField) { editField = field; overlay = Overlay.Url }
 
     fun openSettings() { if (store.lockSettings) requirePin { overlay = Overlay.Settings } else overlay = Overlay.Settings }
 
@@ -342,35 +352,63 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     /** Plays [ch] from a list or a dialog: the overlay closes first, so a PIN dialog [play] may open stays up. */
     fun playFrom(ch: Channel) { overlay = Overlay.None; play(ch) }
 
-    fun switchProfile(id: Int) {
-        if (id == store.active) { overlay = Overlay.None; return }
-        store.active = id
-        resetForProfile()
+    /**
+     * A playlist's name on screen: the one given, else its host, else "Playlist n"; two unnamed playlists on the same
+     * host read "Playlist 2 · host", so they can be told apart.
+     */
+    fun playlistName(id: Int): String {
+        val i = profiles.indexOfFirst { it.id == id }
+        profiles.getOrNull(i)?.name?.takeIf { it.isNotEmpty() }?.let { return it }
+        val numbered = ctx.getString(R.string.playlist_n, maxOf(i, 0) + 1)
+        val host = hostOf(store.playlistUrlOf(id)).ifEmpty { return numbered }
+        val shared = profiles.count { it.name.isEmpty() && hostOf(store.playlistUrlOf(it.id)) == host } > 1
+        return if (shared) "$numbered · $host" else host
+    }
+
+    /** A group's name on screen; with several playlists on, the playlist's name comes first. */
+    fun groupLabel(g: String) = groupLabel(g, parts.size > 1, ::playlistName)
+
+    /** The playlist a group comes from, as a small line under its name in the rail; null with one playlist on. */
+    fun groupCaption(g: String): String? = if (parts.size > 1) playlistName(sourceOf(g)) else null
+
+    private fun saveProfile(pr: Profile) { profiles = profiles.map { if (it.id == pr.id) pr else it }; store.saveProfiles(profiles) }
+
+    fun setPlaylistOn(id: Int, on: Boolean) { profiles.firstOrNull { it.id == id }?.let { saveProfile(it.copy(enabled = on)); reload() } }
+    fun renamePlaylist(id: Int, name: String) { profiles.firstOrNull { it.id == id }?.let { saveProfile(it.copy(name = name.trim())) } }
+    fun setPlaylistUrl(id: Int, url: String) { store.setPlaylistUrl(id, url); reload() }
+    fun setEpgUrl(id: Int, url: String) { store.setEpgUrl(id, url); reload() }
+
+    /** Saves a new playlist (already checked by the add steps), on, and loads it with the others. */
+    fun addPlaylist(url: String, name: String, epg: String = "") {
+        val id = nextProfileId(store.profiles() + profiles)
+        store.setPlaylistUrl(id, url)
+        if (epg.isNotBlank()) store.setEpgUrl(id, epg)
+        profiles = profiles + Profile(id, name.trim())
+        store.saveProfiles(profiles)
         reload()
     }
 
-    /** Picked in the playlist list: switches to it, and goes straight to typing its link when it has none yet. */
-    fun openProfile(id: Int) {
-        val empty = store.playlistUrlOf(id).isEmpty()
-        switchProfile(id)
-        if (empty) editUrl(epg = false, from = Overlay.Playlists) // BACK returns to the list it was picked from
-    }
-
-    fun addProfile() {
-        val id = nextProfileId(profiles)
-        profiles = profiles + Profile(id, "")
-        store.saveProfiles(profiles)
-        openProfile(id)
-    }
-
-    fun deleteProfile(id: Int) {
-        if (id == store.active) return
+    /** Removes a playlist with its urls and its channels' favorites, order, hidden entries and group locks. */
+    fun deletePlaylist(id: Int) {
         profiles = profiles.filter { it.id != id }
         store.saveProfiles(profiles)
         store.deleteProfileData(id)
+        val mine: (String) -> Boolean = { sourceOf(it) == id }
+        favorites = favorites.filterNotTo(HashSet(), mine); store.saveFavorites(favorites)
+        recent = recent.filterNot(mine); store.saveRecent(recent)
+        hidden = hidden.filterNotTo(HashSet(), mine); store.saveHidden(hidden)
+        hiddenGroups = hiddenGroups.filterNotTo(HashSet(), mine); store.saveHiddenGroups(hiddenGroups)
+        lockedGroups = lockedGroups.filterNotTo(HashSet(), mine); store.saveLockedGroups(lockedGroups)
+        orders = orders.filterKeys { !(it.startsWith("g:") && mine(it.removePrefix("g:"))) }
+            .mapValues { (c, l) -> l.filterNot(mine).also { if (it != l) store.saveOrder(c, it) } }
+        reload()
     }
 
-    private fun resetForProfile() {
+    /** Fetches [url] as the add steps' check: the number of channels in it, or why it cannot be used. */
+    suspend fun probePlaylist(url: String): Result<Int> = load { fetchPlaylist(url).channels.size }
+
+    /** Back to nothing playing, as on a fresh start (a restore, or the last playlist turned off). */
+    private fun resetState() {
         retryJob?.cancel(); attempts = 0
         current = null; previous = null; epg = null
         channels = emptyList(); groups = emptyList(); tab = TAB_ALL
@@ -551,9 +589,11 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         epgJob?.cancel(); epgKey = null; epgGen++
         retryJob?.cancel(); attempts = 0 // Q6-9: a pending retry would replay the old channel during the load
         message = ctx.getString(R.string.loading)
+        val gen = ++playlistGen
         loadJob = scope.launch {
-            val (url, fav, ord) = withContext(Dispatchers.IO) { // M6: first prefs read happens off the main thread
-                Triple(store.playlistUrl, store.favorites(), mapOf("all" to store.order("all"), "fav" to store.order("fav")))
+            val (fav, ord) = withContext(Dispatchers.IO) { // M6: first prefs read happens off the main thread
+                store.migrateToMerged()
+                store.favorites() to mapOf("all" to store.order("all"), "fav" to store.order("fav"))
             }
             favorites = fav; orders = ord
             heights = withContext(Dispatchers.IO) { store.heights() }
@@ -561,19 +601,30 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             val (rc, hd, hg) = withContext(Dispatchers.IO) { Triple(store.recent(), store.hidden(), store.hiddenGroups()) }
             recent = rc; hidden = hd; hiddenGroups = hg
             val (lg, rm, pf) = withContext(Dispatchers.IO) { Triple(store.lockedGroups(), store.reminders(), store.profiles()) }
-            lockedGroups = lg; reminders = rm; profiles = pf
+            lockedGroups = lg; reminders = rm
+            profiles = withContext(Dispatchers.IO) { pf.filter { store.playlistUrlOf(it.id).isNotEmpty() } }
             aspects = withContext(Dispatchers.IO) { store.aspects() }
             startReminders()
-            if (url.isEmpty()) {
+            val on = profiles.filter { it.enabled }
+            if (on.isEmpty()) {
+                parts = emptyMap(); playlistStatus = emptyMap()
+                if (channels.isNotEmpty()) { val o = overlay; resetState(); overlay = o } // the last playlist was turned off or deleted
                 message = ctx.getString(R.string.no_playlist)
-                // Settings on its Playlist section, where the link and a restore are; openProfile() may already be typing it
-                // S7-2: never past a Settings lock; the message says where to go
+                // Settings on its Playlist section, where a playlist is added; S7-2: never past a Settings lock
                 overlayForEmptyPlaylist(overlay, store.lockSettings && !unlocked)?.let { settingsSection = SEC_PLAYLIST; overlay = it }
                 return@launch
             }
-            val pl = load { fetchPlaylist(url) }
-            pl.onFailure { message = ctx.getString(R.string.load_error, it.message ?: it.javaClass.simpleName); return@launch }
-            val playlist = pl.getOrThrow()
+            val results = on.map { pr -> async { pr.id to load { fetchPlaylist(store.playlistUrlOf(pr.id)) } } }.awaitAll()
+            if (gen != playlistGen) return@launch
+            playlistStatus = results.associate { (id, r) -> id to r.map { it.channels.size } }
+            val ok = results.mapNotNull { (id, r) -> r.getOrNull()?.let { id to fromSource(id, it) } }
+            if (ok.isEmpty()) {
+                val e = results.first().second.exceptionOrNull()
+                message = ctx.getString(R.string.load_error, e?.message ?: e?.javaClass?.simpleName.orEmpty())
+                return@launch
+            }
+            parts = LinkedHashMap(ok.toMap())
+            val playlist = mergePlaylists(ok.map { it.second })
             playlistAt = SystemClock.elapsedRealtime()
             applyPlaylist(playlist, remap = false)
             message = null
@@ -593,7 +644,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
      * by have changed. Q6-10: a playlist refresh calls it too, so added channels get a guide.
      */
     private fun startEpg(playlist: Playlist) {
-        val urls = (store.epgUrl.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: playlist.epgUrls).take(EPG_MAX_URLS)
+        // each playlist's own guide link, else the ones its file names (url-tvg)
+        val urls = parts.flatMap { (id, pl) -> store.epgUrlOf(id).takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: pl.epgUrls }
+            .distinct().take(EPG_MAX_URLS)
         val gen = epgGen
         scope.launch {
             // R4-2: keep only the playlist's channels, so the EPG caps count only guide data that can be shown.
@@ -688,17 +741,20 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     private fun playlistStale() = playlistAt > 0 && SystemClock.elapsedRealtime() - playlistAt >= PLAYLIST_REFRESH_MS
 
-    /** Fetches the playlist again in the background; a failure keeps the list on screen. Returns the running job. */
+    /** Fetches the playlists again in the background; one that fails keeps its channels on screen. Returns the running job. */
     fun refreshPlaylist(): Job? {
         if (refreshJob?.isActive == true) return refreshJob
-        val url = store.playlistUrl
-        if (url.isEmpty() || channels.isEmpty()) return null
+        if (channels.isEmpty() || parts.isEmpty()) return null
+        val gen = playlistGen
+        val ids = parts.keys.toList()
         refreshJob = scope.launch {
-            val pl = load { fetchPlaylist(url) }.getOrNull() ?: return@launch
-            if (url != store.playlistUrl) return@launch // Settings changed it meanwhile; reload() owns that one
+            val fresh = ids.map { id -> async { id to load { fetchPlaylist(store.playlistUrlOf(id)) }.getOrNull() } }.awaitAll().toMap()
+            if (gen != playlistGen || fresh.values.all { it == null }) return@launch // reload() owns a newer load
+            parts = LinkedHashMap(parts.mapValues { (id, old) -> fresh[id]?.let { fromSource(id, it) } ?: old })
             playlistAt = SystemClock.elapsedRealtime()
-            applyPlaylist(pl, remap = true)
-            startEpg(pl)
+            val merged = mergePlaylists(parts.values.toList())
+            applyPlaylist(merged, remap = true)
+            startEpg(merged)
         }
         return refreshJob
     }
@@ -707,15 +763,14 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     fun startRemote() {
         if (!isTv || remote != null) return
         val r = RemoteInput(
-            current = { store.playlistUrl to store.epgUrl },
+            current = { "" to "" }, // the phone page adds a playlist
             backup = { backupText() },
             onRestore = { text -> scope.launch { if (remote != null) restoreBackup(text) } }, // asks for the PIN if one is set
         ) { p, e ->
             scope.launch { // called on the server thread
                 if (remote == null) return@launch // Settings closed while the phone was sending
-                store.playlistUrl = p; store.epgUrl = e
                 overlay = Overlay.None // closing Settings stops the server
-                reload()
+                addPlaylist(p, "", e)
             }
         }
         remote = r
