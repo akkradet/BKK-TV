@@ -78,6 +78,9 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     var hiddenGroups by mutableStateOf(emptySet<String>())
     var menuChannel by mutableStateOf<Channel?>(null) // the channel the long-press menu is for
     var settingsSection by mutableIntStateOf(0) // the Settings section last open, kept across its sub-screens
+    // S7-3: the phone page and its QR code (which holds the token) are up only after "Phone input" is picked, so a
+    // guest looking at an open Settings screen does not get the playlist logins; cleared when Settings closes
+    var phoneQr by mutableStateOf(false)
     var aspects by mutableStateOf(emptyMap<String, Int>()) // channel key -> picture fit, when not ASPECT_FIT
 
     fun aspectOf(ch: Channel?) = ch?.let { aspects[it.key] } ?: ASPECT_FIT
@@ -90,14 +93,19 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     fun backupText() = encodeBackup(store.exportAll())
 
-    /** Applies a backup: every preference is replaced, then the app reloads as if just started. False if not a backup. */
+    /**
+     * Applies a backup: every preference but the PIN is replaced, then the app reloads as if just started. With a PIN
+     * set it is asked for first (S7-1: a backup can unlock groups and unhide channels). False if not a backup.
+     */
     fun restoreBackup(text: String): Boolean {
         val m = decodeBackup(text) ?: return false
-        store.importAll(m)
-        dnsMode = store.dnsMode; AppDns.mode = dnsMode
-        unlocked = false; pinVersion++
-        resetForProfile()
-        reload()
+        requirePin {
+            store.importAll(m)
+            dnsMode = store.dnsMode; AppDns.mode = dnsMode
+            unlocked = false; pinVersion++
+            resetForProfile() // closes Settings
+            reload()
+        }
         return true
     }
     var dnsMode by mutableIntStateOf(store.dnsMode.also { AppDns.mode = it })
@@ -439,7 +447,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
     fun onStop() { unlocked = false; started = false; retryJob?.cancel(); stopRemote(); wasLive = player.isCurrentMediaItemLive; player.stop() }
     fun onStart() {
         started = true
-        if (overlay == Overlay.Settings) startRemote()
+        if (overlay == Overlay.Settings && phoneQr) startRemote()
         if (playlistStale()) refreshPlaylist() // e.g. the TV slept overnight and the stream tokens expired
         if (player.mediaItemCount == 0) return
         if (wasLive) player.seekToDefaultPosition()
@@ -542,7 +550,8 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             if (url.isEmpty()) {
                 message = ctx.getString(R.string.no_playlist)
                 // Settings on its Playlist section, where the link and a restore are; openProfile() may already be typing it
-                if (overlay != Overlay.Url) { settingsSection = SEC_PLAYLIST; overlay = Overlay.Settings }
+                // S7-2: never past a Settings lock; the message says where to go
+                if (overlay != Overlay.Url && (!store.lockSettings || unlocked)) { settingsSection = SEC_PLAYLIST; overlay = Overlay.Settings }
                 return@launch
             }
             val pl = load { fetchPlaylist(url) }
@@ -683,7 +692,7 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         val r = RemoteInput(
             current = { store.playlistUrl to store.epgUrl },
             backup = { backupText() },
-            onRestore = { text -> scope.launch { if (remote != null) { overlay = Overlay.None; restoreBackup(text) } } },
+            onRestore = { text -> scope.launch { if (remote != null) restoreBackup(text) } }, // asks for the PIN if one is set
         ) { p, e ->
             scope.launch { // called on the server thread
                 if (remote == null) return@launch // Settings closed while the phone was sending

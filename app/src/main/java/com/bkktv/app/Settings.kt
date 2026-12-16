@@ -81,7 +81,9 @@ internal val PhoneIcon = vectorIcon( // Material "PhoneAndroid"; relative moves 
 @Composable
 internal fun SettingsScreen(s: TvState) {
     val options = remember { FocusRequester() } // the right side; focusing it lands on the first option
-    DisposableEffect(Unit) { s.startRemote(); onDispose { s.stopRemote() } } // the phone page lives only while Settings is open
+    // the phone page lives only while Settings is open and "Phone input" is on
+    DisposableEffect(s.phoneQr) { if (s.phoneQr) s.startRemote(); onDispose { s.stopRemote() } }
+    DisposableEffect(Unit) { onDispose { s.phoneQr = false } }
     val sections = listOf(
         SEC_PLAYLIST to (R.string.playlists_title to Icons.AutoMirrored.Filled.List),
         SEC_CHANNELS to (R.string.section_channels to Icons.Filled.Lock),
@@ -176,7 +178,7 @@ private fun PlaylistSection(s: TvState) {
     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             // no link yet (a new install, or a reinstall that lost the settings): type one in, or bring a backup back
-            if (url.isEmpty()) Hint(stringResource(if (s.isTv && !canPick) R.string.playlist_empty_phone else R.string.playlist_empty), Accent)
+            if (url.isEmpty()) Hint(stringResource(when { canPick -> R.string.playlist_empty; s.isTv -> R.string.playlist_empty_phone; else -> R.string.playlist_empty_link }), Accent)
             SettingRow(stringResource(R.string.playlist_url), maskUrl(url).ifEmpty { stringResource(R.string.not_set) }) { s.editUrl(epg = false) }
             if (url.isEmpty() && canPick) SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh, onClick = restore)
             status?.let { Hint(it, Accent) }
@@ -184,8 +186,9 @@ private fun PlaylistSection(s: TvState) {
             SettingRow(stringResource(R.string.switch_playlist), stringResource(R.string.count_items, s.profiles.size)) { s.overlay = Overlay.Playlists }
             SettingRow(stringResource(R.string.reload)) { s.overlay = Overlay.None; s.reload() }
             if (exposesCredentials(url) || exposesCredentials(epg)) Hint(stringResource(R.string.cleartext_credentials_warning), Warn)
+            if (s.isTv) SettingRow(stringResource(R.string.section_phone), stringResource(R.string.phone_input_hint), icon = PhoneIcon, on = s.phoneQr) { s.phoneQr = !s.phoneQr }
         }
-        if (s.isTv) PhoneInput(s.remoteUrl)
+        if (s.isTv && s.phoneQr) PhoneInput(s.remoteUrl)
     }
 }
 

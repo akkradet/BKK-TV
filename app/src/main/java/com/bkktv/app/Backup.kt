@@ -1,12 +1,26 @@
 package com.bkktv.app
 
 /**
- * Settings backup: every preference (all playlists, favorites, order, hidden, locks, PIN hash, DNS…) as text, one
+ * Settings backup: every preference but the PIN (all playlists, favorites, order, hidden, locks, DNS…) as text, one
  * "type<TAB>key<TAB>value" line each after a header line, with \\ \n \t \r escaped. Plain text so it can be checked
  * and moved by hand; it contains the playlist URLs, so whoever has the file has the logins in them.
  */
 const val BACKUP_HEADER = "bkktv-backup 1"
 const val BACKUP_MAX_ENTRIES = 5000
+
+/**
+ * The PIN and the Settings lock belong to the device: a backup never carries them (S7-1: a 4-digit PIN's salted hash
+ * is cracked offline in an instant) and a restore never changes them, so editing a backup cannot remove the PIN.
+ */
+val DEVICE_ONLY_KEYS = setOf("pin_hash", "pin_salt", "lock_settings")
+
+/** The preferences that go into a backup. */
+fun backupPrefs(all: Map<String, *>): Map<String, *> = all.filterKeys { it !in DEVICE_ONLY_KEYS }
+
+/** The preferences after restoring [backup] on a device that has [current]: the backup's, plus this device's PIN. */
+fun restoredPrefs(backup: Map<String, Any>, current: Map<String, *>): Map<String, Any> =
+    backup.filterKeys { it !in DEVICE_ONLY_KEYS } +
+        current.filterKeys { it in DEVICE_ONLY_KEYS }.mapNotNull { (k, v) -> v?.let { k to it } }
 
 private fun esc(s: String) = buildString(s.length) {
     for (c in s) when (c) { '\\' -> append("\\\\"); '\n' -> append("\\n"); '\t' -> append("\\t"); '\r' -> append("\\r"); else -> append(c) }

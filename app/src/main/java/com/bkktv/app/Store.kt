@@ -74,13 +74,13 @@ class Store(ctx: Context) {
     fun aspects(): Map<String, Int> = lines("aspect").mapNotNull { l -> l.substringBefore('\t').toIntOrNull()?.let { l.substringAfter('\t') to it } }.toMap()
     fun saveAspects(m: Map<String, Int>) = putLines("aspect", m.entries.map { "${it.value}\t${it.key}" })
 
-    /** Every preference, for a backup. */
-    fun exportAll(): Map<String, *> = p.all
+    /** Every preference for a backup; the PIN is left out ([backupPrefs]). */
+    fun exportAll(): Map<String, *> = backupPrefs(p.all)
 
-    /** Replaces every preference with [m] (a decoded backup). */
+    /** Replaces every preference with [m] (a decoded backup), keeping this device's PIN ([restoredPrefs]). */
     fun importAll(m: Map<String, Any>) {
         val e = p.edit().clear()
-        for ((k, v) in m) when (v) {
+        for ((k, v) in restoredPrefs(m, p.all)) when (v) {
             is String -> e.putString(k, v); is Int -> e.putInt(k, v); is Long -> e.putLong(k, v)
             is Boolean -> e.putBoolean(k, v); is Float -> e.putFloat(k, v)
         }

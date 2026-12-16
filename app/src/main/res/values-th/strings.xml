@@ -37,6 +37,7 @@
     <string name="reconnecting">สัญญาณหลุด กำลังเชื่อมต่อใหม่ (%1$d/%2$d)…</string>
     <string name="previous_channel">ช่องก่อนหน้า</string>
     <string name="phone_input">สแกนด้วยมือถือเพื่อใส่ลิงก์</string>
+    <string name="phone_input_hint">แสดง QR code ให้พิมพ์ลิงก์หรือกู้คืนไฟล์สำรองจากมือถือ ใครสแกนได้ก็เห็นลิงก์เพลย์ลิสต์ของคุณ</string>
     <string name="phone_input_unavailable">ต่อทีวีกับ Wi-Fi หรือสาย LAN ก่อน จึงจะใส่ URL จากมือถือได้</string>
     <string name="guide">ผังรายการ</string>
     <string name="search">ค้นหา</string>
@@ -119,16 +120,18 @@
     <string name="backup_saved">บันทึกแล้ว</string>
     <string name="backup_error">ทำไม่สำเร็จ: %1$s</string>
     <string name="backup_not_ours">ไฟล์นี้ไม่ใช่ไฟล์สำรองของ BKK TV</string>
-    <string name="backup_no_picker">เครื่องนี้ไม่มีหน้าเลือกไฟล์ ใช้หน้าเว็บบนมือถือแทน (ตั้งค่า > เพลย์ลิสต์)</string>
-    <string name="backup_phone">บนทีวี ดาวน์โหลดหรือกู้คืนไฟล์สำรองจากมือถือได้ด้วย: เปิด ตั้งค่า > เพลย์ลิสต์ แล้วสแกน QR code</string>
+    <string name="backup_no_picker">เครื่องนี้ไม่มีหน้าเลือกไฟล์ จึงบันทึกหรือกู้คืนไฟล์สำรองไม่ได้ ลองติดตั้งแอปจัดการไฟล์แล้วลองใหม่</string>
+    <string name="backup_phone">บนทีวี ดาวน์โหลดหรือกู้คืนไฟล์สำรองจากมือถือได้ด้วย: ไปที่ ตั้งค่า > เพลย์ลิสต์ เปิด ใส่จากมือถือ แล้วสแกน QR code</string>
     <string name="preview_hint">OK = ดู · กด OK ค้าง = เมนู</string>
-    <string name="backup_phone_only">ทีวีเครื่องนี้ไม่มีหน้าเลือกไฟล์ ให้สำรองและกู้คืนผ่านมือถือแทน: เปิดหมวด เพลย์ลิสต์ สแกน QR code แล้วกด ดาวน์โหลดไฟล์สำรอง หรือ กู้คืน ในหน้าเว็บ</string>
+    <string name="backup_phone_only">ทีวีเครื่องนี้ไม่มีหน้าเลือกไฟล์ ให้สำรองและกู้คืนผ่านมือถือแทน: ในหมวด เพลย์ลิสต์ เปิด ใส่จากมือถือ สแกน QR code แล้วกด ดาวน์โหลดไฟล์สำรอง หรือ กู้คืน ในหน้าเว็บ</string>
     <string name="switch_playlist">เปลี่ยนหรือเพิ่มเพลย์ลิสต์</string>
     <string name="count_items">%1$d รายการ</string>
     <string name="not_set">ยังไม่ได้ใส่</string>
     <string name="no_link_yet">ยังไม่ได้ใส่ลิงก์</string>
+    <string name="update_debug">นี่คือแอปรุ่นทดสอบ (debug) อัปเดตตัวเองไม่ได้ ให้ลงรุ่นทดสอบตัวใหม่แทน</string>
+    <string name="playlist_empty_link">ยังไม่มีเพลย์ลิสต์ ใส่ลิงก์ M3U ของคุณ</string>
     <string name="playlist_empty">ยังไม่มีเพลย์ลิสต์ ใส่ลิงก์ M3U ของคุณ หรือถ้าเคยสำรองการตั้งค่าไว้ ก็กู้คืนจากไฟล์ได้เลย</string>
-    <string name="playlist_empty_phone">ยังไม่มีเพลย์ลิสต์ ใส่ลิงก์ M3U ของคุณ หรือสแกน QR code ด้วยมือถือเพื่อพิมพ์ลิงก์หรือกู้คืนไฟล์สำรองจากมือถือ</string>
+    <string name="playlist_empty_phone">ยังไม่มีเพลย์ลิสต์ ใส่ลิงก์ M3U ของคุณ หรือเปิด ใส่จากมือถือ แล้วสแกน QR code เพื่อพิมพ์ลิงก์หรือกู้คืนไฟล์สำรองจากมือถือ</string>
     <string name="epg_from_playlist">ใช้ตามเพลย์ลิสต์</string>
     <string name="save">บันทึก</string>
     <string name="cancel">ยกเลิก</string>

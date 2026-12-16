@@ -59,16 +59,18 @@ internal fun MoreDialog(s: TvState) {
 
 @Composable
 internal fun NetworkSection(s: TvState) {
+    Hint(stringResource(R.string.dns_hint)) // above the rows: text after the last row cannot be scrolled to with a remote
     for ((mode, label) in listOf(DNS_SYSTEM to R.string.dns_system, DNS_CLOUDFLARE to R.string.dns_cloudflare, DNS_GOOGLE to R.string.dns_google)) {
         SettingRow(stringResource(label), selected = s.dnsMode == mode) { s.setDns(mode) }
     }
-    Hint(stringResource(R.string.dns_hint))
     if (s.dnsMode != DNS_SYSTEM) Hint(stringResource(R.string.dns_note))
 }
 
 @Composable
 internal fun UpdateSection(s: TvState) {
     val (name, code) = remember { s.appVersion() }
+    // Q7-5: a release update would install or update the release app, not this one
+    if (LocalContext.current.packageName.endsWith(".debug")) { Hint(stringResource(R.string.update_debug)); return }
     var info by remember { mutableStateOf<UpdateInfo?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }

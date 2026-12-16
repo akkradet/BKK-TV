@@ -96,7 +96,7 @@ internal fun BackupSection(s: TvState) {
     } else if (!s.isTv) Hint(stringResource(R.string.backup_no_picker), Warn)
     if (s.isTv) {
         Hint(stringResource(if (canPick) R.string.backup_phone else R.string.backup_phone_only))
-        if (!canPick) SettingRow(stringResource(R.string.section_phone), icon = PhoneIcon) { s.settingsSection = SEC_PLAYLIST } // the QR code is there
+        if (!canPick) SettingRow(stringResource(R.string.section_phone), icon = PhoneIcon) { s.settingsSection = SEC_PLAYLIST; s.phoneQr = true } // the QR code is there
     }
     status?.let { Hint(it, Accent) }
 }
@@ -119,7 +119,8 @@ internal fun rememberRestorePicker(s: TvState, onStatus: (String) -> Unit): () -
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 onStatus(res.getString(R.string.backup_error, e.message ?: e.javaClass.simpleName)); null
             }
-            if (text != null) { if (s.restoreBackup(text)) s.overlay = Overlay.None else onStatus(res.getString(R.string.backup_not_ours)) }
+            // a good backup closes Settings itself, after the PIN when one is set
+            if (text != null && !s.restoreBackup(text)) onStatus(res.getString(R.string.backup_not_ours))
         }
     }
     return { open.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }
