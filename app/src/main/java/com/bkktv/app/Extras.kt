@@ -127,10 +127,11 @@ internal fun PlaylistsDialog(s: TvState) {
                 val i = s.profiles.indexOf(pr)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val last = pr == s.profiles.last() // DOWN from the last one goes to Add, not to the nearer Close
-                    Focusable({ s.switchProfile(pr.id) }, Modifier.weight(1f).then(if (pr.id == active) Modifier.focusRequester(first) else Modifier)
+                    Focusable({ s.openProfile(pr.id) }, Modifier.weight(1f).then(if (pr.id == active) Modifier.focusRequester(first) else Modifier)
                         .then(if (last) Modifier.focusProperties { down = add } else Modifier)) {
-                        val name = pr.name.ifEmpty { hostOf(s.store.playlistUrlOf(pr.id)) }.ifEmpty { stringResource(R.string.playlist_n, i + 1) }
-                        OptionRow(name, selected = pr.id == active)
+                        val url = s.store.playlistUrlOf(pr.id)
+                        val name = pr.name.ifEmpty { hostOf(url) }.ifEmpty { stringResource(R.string.playlist_n, i + 1) }
+                        OptionRow(name, if (url.isEmpty()) stringResource(R.string.no_link_yet) else null, selected = pr.id == active)
                     }
                     if (pr.id != active) Focusable({ if (confirm == pr.id) { confirm = null; s.deleteProfile(pr.id) } else confirm = pr.id }) {
                         Label(stringResource(if (confirm == pr.id) R.string.delete_confirm else R.string.delete), Icons.Filled.Delete)

@@ -126,6 +126,9 @@
     <string name="switch_playlist">เปลี่ยนหรือเพิ่มเพลย์ลิสต์</string>
     <string name="count_items">%1$d รายการ</string>
     <string name="not_set">ยังไม่ได้ใส่</string>
+    <string name="no_link_yet">ยังไม่ได้ใส่ลิงก์</string>
+    <string name="playlist_empty">ยังไม่มีเพลย์ลิสต์ ใส่ลิงก์ M3U ของคุณ หรือถ้าเคยสำรองการตั้งค่าไว้ ก็กู้คืนจากไฟล์ได้เลย</string>
+    <string name="playlist_empty_phone">ยังไม่มีเพลย์ลิสต์ ใส่ลิงก์ M3U ของคุณ หรือสแกน QR code ด้วยมือถือเพื่อพิมพ์ลิงก์หรือกู้คืนไฟล์สำรองจากมือถือ</string>
     <string name="epg_from_playlist">ใช้ตามเพลย์ลิสต์</string>
     <string name="save">บันทึก</string>
     <string name="cancel">ยกเลิก</string>

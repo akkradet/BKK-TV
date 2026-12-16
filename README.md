@@ -106,7 +106,7 @@ https://example.com/sport2/index.mpd|X-Forwarded-For=1.2.3.4&Referer=https%3A%2F
 ./gradlew testDebugUnitTest   # รันเทสต์
 ./gradlew lintDebug           # ตรวจโค้ด
 ./gradlew assembleDebug       # สร้าง APK -> app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk   # ลงเป็นแอปแยก "BKK TV debug" (com.bkktv.app.debug) ไม่ทับตัวจริง
 ```
 
 **เทคโนโลยี:** Kotlin, Jetpack Compose, Media3 ExoPlayer, Coil, OkHttp

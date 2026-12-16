@@ -27,6 +27,12 @@ android {
     }
     buildTypes {
         release { if (ks != null) signingConfig = signingConfigs.getByName("release") }
+        // A separate app ("BKK TV debug"), so a test build installs beside the release one without a signature clash
+        // and never touches its playlists and settings
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
     }
     buildFeatures { compose = true }
     compileOptions {

@@ -324,11 +324,18 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
         reload()
     }
 
+    /** Picked in the playlist list: switches to it, and goes straight to typing its link when it has none yet. */
+    fun openProfile(id: Int) {
+        val empty = store.playlistUrlOf(id).isEmpty()
+        switchProfile(id)
+        if (empty) editUrl(epg = false)
+    }
+
     fun addProfile() {
         val id = nextProfileId(profiles)
         profiles = profiles + Profile(id, "")
         store.saveProfiles(profiles)
-        switchProfile(id) // an empty playlist: reload() opens Settings for its URL
+        openProfile(id)
     }
 
     fun deleteProfile(id: Int) {
@@ -532,7 +539,12 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
             lockedGroups = lg; reminders = rm; profiles = pf
             aspects = withContext(Dispatchers.IO) { store.aspects() }
             startReminders()
-            if (url.isEmpty()) { message = ctx.getString(R.string.no_playlist); overlay = Overlay.Settings; return@launch }
+            if (url.isEmpty()) {
+                message = ctx.getString(R.string.no_playlist)
+                // Settings on its Playlist section, where the link and a restore are; openProfile() may already be typing it
+                if (overlay != Overlay.Url) { settingsSection = SEC_PLAYLIST; overlay = Overlay.Settings }
+                return@launch
+            }
             val pl = load { fetchPlaylist(url) }
             pl.onFailure { message = ctx.getString(R.string.load_error, it.message ?: it.javaClass.simpleName); return@launch }
             val playlist = pl.getOrThrow()

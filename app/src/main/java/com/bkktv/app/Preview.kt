@@ -87,27 +87,42 @@ internal fun BackupSection(s: TvState) {
             }
         }
     }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            val text = try {
-                withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)!!.use { CappedInputStream(it, REMOTE_MAX_UPLOAD.toLong()).readBytes().toString(Charsets.UTF_8) }
-                }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { status = failed(e); null }
-            if (text != null) { if (s.restoreBackup(text)) s.overlay = Overlay.None else status = res.getString(R.string.backup_not_ours) }
-        }
-    }
+    val restore = rememberRestorePicker(s) { status = it }
     val canPick = remember { hasFilePicker(ctx) }
     Hint(stringResource(R.string.backup_hint))
     if (canPick) {
         SettingRow(stringResource(R.string.backup_save), icon = BackupIcon) { save.launch("bkktv-backup.txt") }
-        SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh) { open.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }
+        SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh, onClick = restore)
     } else if (!s.isTv) Hint(stringResource(R.string.backup_no_picker), Warn)
     if (s.isTv) {
         Hint(stringResource(if (canPick) R.string.backup_phone else R.string.backup_phone_only))
         if (!canPick) SettingRow(stringResource(R.string.section_phone), icon = PhoneIcon) { s.settingsSection = SEC_PLAYLIST } // the QR code is there
     }
     status?.let { Hint(it, Accent) }
+}
+
+/**
+ * Opens Android's file picker and applies the backup file picked; Settings closes when it worked. Errors and
+ * "not a BKK TV backup" go to [onStatus]. Call the result only where [hasFilePicker] is true.
+ */
+@Composable
+internal fun rememberRestorePicker(s: TvState, onStatus: (String) -> Unit): () -> Unit {
+    val ctx = LocalContext.current
+    val res = ctx.resources
+    val scope = rememberCoroutineScope()
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val text = try {
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)!!.use { CappedInputStream(it, REMOTE_MAX_UPLOAD.toLong()).readBytes().toString(Charsets.UTF_8) }
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                onStatus(res.getString(R.string.backup_error, e.message ?: e.javaClass.simpleName)); null
+            }
+            if (text != null) { if (s.restoreBackup(text)) s.overlay = Overlay.None else onStatus(res.getString(R.string.backup_not_ours)) }
+        }
+    }
+    return { open.launch(arrayOf("text/plain", "application/octet-stream", "*/*")) }
 }
 
 /**

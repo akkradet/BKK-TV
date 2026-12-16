@@ -126,6 +126,9 @@
     <string name="switch_playlist">Switch or add playlist</string>
     <string name="count_items">Saved: %1$d</string>
     <string name="not_set">Not set</string>
+    <string name="no_link_yet">No link yet</string>
+    <string name="playlist_empty">No playlist yet. Enter your M3U link, or if you saved a backup before, restore it from the file.</string>
+    <string name="playlist_empty_phone">No playlist yet. Enter your M3U link, or scan the QR code with your phone to type it there or to restore a backup.</string>
     <string name="epg_from_playlist">From the playlist</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>

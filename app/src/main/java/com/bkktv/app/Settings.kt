@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -167,9 +169,17 @@ internal fun Hint(text: String, color: Color = Color.White.copy(alpha = 0.65f)) 
 private fun PlaylistSection(s: TvState) {
     val url = s.store.playlistUrl
     val epg = s.store.epgUrl
+    val ctx = LocalContext.current
+    val canPick = remember { hasFilePicker(ctx) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val restore = rememberRestorePicker(s) { status = it }
     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // no link yet (a new install, or a reinstall that lost the settings): type one in, or bring a backup back
+            if (url.isEmpty()) Hint(stringResource(if (s.isTv && !canPick) R.string.playlist_empty_phone else R.string.playlist_empty), Accent)
             SettingRow(stringResource(R.string.playlist_url), maskUrl(url).ifEmpty { stringResource(R.string.not_set) }) { s.editUrl(epg = false) }
+            if (url.isEmpty() && canPick) SettingRow(stringResource(R.string.backup_restore), icon = Icons.Filled.Refresh, onClick = restore)
+            status?.let { Hint(it, Accent) }
             SettingRow(stringResource(R.string.epg_url), maskUrl(epg).ifEmpty { stringResource(R.string.epg_from_playlist) }) { s.editUrl(epg = true) }
             SettingRow(stringResource(R.string.switch_playlist), stringResource(R.string.count_items, s.profiles.size)) { s.overlay = Overlay.Playlists }
             SettingRow(stringResource(R.string.reload)) { s.overlay = Overlay.None; s.reload() }
