@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,21 +94,33 @@ internal fun SettingsScreen(s: TvState) {
     val sections = listOf(
         SEC_PLAYLIST to (R.string.playlists_title to Icons.AutoMirrored.Filled.List),
         SEC_CHANNELS to (R.string.section_channels to Icons.Filled.Lock),
+        SEC_PLAYER to (R.string.section_player to Icons.Filled.PlayArrow),
         SEC_GENERAL to (R.string.section_general to Icons.Filled.Settings),
         SEC_BACKUP to (R.string.section_backup to BackupIcon),
         SEC_ABOUT to (R.string.section_about to Icons.Filled.Info),
     )
     val sec = s.settingsSection
+    val pinSet = remember(s.pinVersion) { s.store.hasPin }
+    // the current state of each section, under its name
+    val summary = mapOf(
+        SEC_PLAYLIST to stringResource(R.string.playlists_summary, s.profiles.size, s.channels.size),
+        SEC_CHANNELS to listOfNotNull(stringResource(R.string.hidden_summary, s.hidden.size + s.hiddenGroups.size), if (pinSet) stringResource(R.string.pin_on) else null).joinToString(" · "),
+        SEC_PLAYER to listOfNotNull(stringResource(if (s.decoderMode == DECODER_SW) R.string.decoder_sw else R.string.decoder_hw_short), if (s.afr) "AFR" else null).joinToString(" · "),
+        SEC_GENERAL to listOfNotNull(if (s.store.autostart) stringResource(R.string.autostart_short) else null, "DNS: " + when (s.dnsMode) { DNS_CLOUDFLARE -> "Cloudflare"; DNS_GOOGLE -> "Google"; else -> stringResource(R.string.dns_system) }).joinToString(" · "),
+        SEC_ABOUT to remember { s.appVersion().first },
+    )
     val reqs = remember { sections.associate { it.first to FocusRequester() } }
     // on opening, and when a row inside the options switches the section (Backup > Phone input), whose row then
     // leaves the screen and would take the remote's focus with it (Q7-1)
     LaunchedEffect(sec) { runCatching { reqs.getValue(sec).requestFocus() } }
 
-    CompositionLocalProvider(LocalIdleFill provides Color.Transparent) {
-        Row(Modifier.fillMaxSize().background(ScreenColor)) {
+    // on a TV a panel from the right edge, the channel playing beside it; a phone screen is too small to share
+    CompositionLocalProvider(LocalIdleFill provides Color.Transparent) { Row(Modifier.fillMaxSize()) {
+        if (s.isTv) Spacer(Modifier.weight(0.3f))
+        Row(Modifier.weight(0.7f).fillMaxHeight().background(ScreenColor.copy(alpha = 0.97f))) {
             Column(
-                Modifier.width(280.dp).fillMaxHeight().background(SurfaceColor).verticalScroll(rememberScrollState())
-                    .padding(start = 32.dp, end = 16.dp, top = 32.dp, bottom = 24.dp),
+                Modifier.width(260.dp).fillMaxHeight().background(SurfaceColor).verticalScroll(rememberScrollState())
+                    .padding(start = 12.dp, end = 8.dp, top = 28.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(stringResource(R.string.settings), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, bottom = 16.dp))
@@ -120,7 +134,7 @@ internal fun SettingsScreen(s: TvState) {
                         // to the first option, not to whichever is level with this section
                         onKey = { e -> e.down(Key.DirectionRight) && runCatching { options.requestFocus() }.isSuccess },
                         selected = id == sec,
-                    ) { OptionRow(stringResource(text), icon = icon) }
+                    ) { OptionRow(stringResource(text), summary[id], icon = icon) }
                 }
                 // BACK closes Settings on a TV; a phone may have no back button in sight
                 if (!s.isTv) Focusable({ s.overlay = Overlay.None }, Modifier.fillMaxWidth().padding(top = 12.dp)) { OptionRow(stringResource(R.string.close), icon = Icons.Filled.Close) }
@@ -131,14 +145,13 @@ internal fun SettingsScreen(s: TvState) {
                     .verticalScroll(rememberScrollState())
                     // LEFT goes back to this section in the list, not to whichever entry lines up with the focused option
                     .onPreviewKeyEvent { e -> e.down(Key.DirectionLeft) && runCatching { reqs.getValue(sec).requestFocus() }.isSuccess }
-                    .padding(start = 32.dp, end = 48.dp, top = 36.dp, bottom = 28.dp),
+                    .padding(start = 12.dp, end = 20.dp, top = 28.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(stringResource(sections.first { it.first == sec }.second.first), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, bottom = 12.dp))
                 when (sec) {
                     SEC_PLAYLIST -> PlaylistSection(s)
                     SEC_CHANNELS -> {
-                        val pinSet = remember(s.pinVersion) { s.store.hasPin }
                         val lockSet = remember(s.pinVersion) { s.store.lockSettings }
                         SettingRow(stringResource(R.string.hidden_title), stringResource(R.string.count_items, s.hidden.size + s.hiddenGroups.size), VisibilityOffIcon) { s.overlay = Overlay.Hidden }
                         SettingRow(stringResource(if (pinSet) R.string.pin_change else R.string.pin_set), icon = Icons.Filled.Lock) { s.startNewPin() }
@@ -153,17 +166,16 @@ internal fun SettingsScreen(s: TvState) {
                         var auto by remember { mutableStateOf(s.store.autostart) }
                         SettingRow(stringResource(R.string.autostart), icon = PowerIcon, on = auto) { auto = !auto; s.store.autostart = auto; if (auto) s.askOverlayPermission() }
                         if (auto && s.needsOverlayPermission()) Hint(stringResource(R.string.autostart_permission), Warn)
-                        Text(stringResource(R.string.section_player), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
-                        PlayerSection(s)
                         Text(stringResource(R.string.section_network), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
                         NetworkSection(s)
                     }
+                    SEC_PLAYER -> PlayerSection(s)
                     SEC_BACKUP -> BackupSection(s)
                     SEC_ABOUT -> { AboutSection(); UpdateSection(s) } // Q7-3: text after the last row cannot be scrolled to
                 }
             }
         }
-    }
+    } }
 }
 
 /** One option in Settings. */

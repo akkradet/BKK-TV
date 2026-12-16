@@ -45,6 +45,7 @@ const val SEC_CHANNELS = 1
 const val SEC_GENERAL = 2
 const val SEC_BACKUP = 3
 const val SEC_ABOUT = 4
+const val SEC_PLAYER = 5
 
 /**
  * What the app opens when no playlist is on: Settings on its Playlist section, where one is added, but only over the

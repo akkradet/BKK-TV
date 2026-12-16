@@ -85,7 +85,7 @@
     <string name="guide_hint">กด OK ที่รายการที่ยังไม่ฉาย = ตั้งเตือน</string>
     <string name="section_phone">ใส่จากมือถือ</string>
     <string name="section_channels">ช่องและการล็อก</string>
-    <string name="section_general">ทั่วไป</string>
+    <string name="section_general">ทั่วไปและเครือข่าย</string>
     <string name="channels_hint">กด OK ค้างที่ช่องในรายการช่อง เพื่อย้าย ซ่อน หรือล็อก ช่องและหมวดที่ซ่อนไว้ดูได้ที่นี่</string>
     <string name="pin_hint">รหัส PIN ใช้ล็อกหมวดที่เลือก และล็อกหน้าตั้งค่านี้ได้ด้วย</string>
     <string name="more">เมนูด่วน</string>
@@ -109,6 +109,11 @@
     <string name="preview_guide_hint">▶ ไปที่ผังเพื่อตั้งเตือน · OK ดูช่องนี้ · กดค้าง เมนูช่อง</string>
     <string name="aspect_fit_short">พอดีจอ</string>
     <string name="quick_hint">◀ ▶ เลือก · OK เปิดตัวเลือก · BACK ปิด</string>
+    <string name="playlists_summary">%1$d เพลย์ลิสต์ · %2$d ช่อง</string>
+    <string name="hidden_summary">ซ่อน %1$d</string>
+    <string name="pin_on">มี PIN</string>
+    <string name="decoder_hw_short">ฮาร์ดแวร์</string>
+    <string name="autostart_short">เปิดเองเมื่อเปิดทีวี</string>
     <string name="dns_hint">DNS แปลงชื่อเซิร์ฟเวอร์เป็นที่อยู่ ถ้าใช้ DNS over HTTPS ผู้ให้บริการอินเทอร์เน็ตจะไม่เห็นชื่อที่แอปค้นหา และผ่านการบล็อกด้วย DNS ได้ ใช้กับเพลย์ลิสต์ ผังรายการ โลโก้ และสตรีม</string>
     <string name="dns_system">ค่าของระบบ</string>
     <string name="dns_cloudflare">Cloudflare 1.1.1.1 (DNS over HTTPS)</string>
