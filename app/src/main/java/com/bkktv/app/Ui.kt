@@ -609,8 +609,10 @@ internal fun videoTracks(s: TvState) = s.tracks.groups.filter { it.type == C.TRA
     .sortedWith(compareByDescending<Pair<androidx.media3.common.Tracks.Group, Int>> { it.first.getTrackFormat(it.second).height }.thenByDescending { it.first.getTrackFormat(it.second).bitrate })
 
 /** The resolution picked by hand on this stream, or null when the player picks it (auto). */
-internal fun pickedVideo(s: TvState) = videoTracks(s).firstOrNull { (g, _) -> s.player.trackSelectionParameters.overrides.containsKey(g.mediaTrackGroup) }
-    ?.takeIf { (g, i) -> g.isTrackSelected(i) }
+internal fun pickedVideo(s: TvState) = videoTracks(s).firstOrNull { (g, i) ->
+    // HLS variants share one group, so match the override's track index, not just its group
+    s.player.trackSelectionParameters.overrides[g.mediaTrackGroup]?.trackIndices?.contains(i) == true
+}
 
 internal fun trackLabel(f: androidx.media3.common.Format, i: Int) =
     listOfNotNull(f.height.takeIf { it > 0 }?.let { "${it}p" }, f.bitrate.takeIf { it > 0 }?.let { "%.1f Mbps".format(it / 1_000_000f) }).joinToString(" · ").ifEmpty { "#${i + 1}" }
