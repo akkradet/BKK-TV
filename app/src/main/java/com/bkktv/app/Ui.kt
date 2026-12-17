@@ -131,7 +131,7 @@ internal fun KeyEvent.digit(): Int? = DIGITS.indexOf(key).takeIf { it >= 0 } ?: 
 fun TvApp(s: TvState) {
     val root = remember { FocusRequester() }
     LaunchedEffect(s.overlay) { if (s.overlay == Overlay.None) runCatching { root.requestFocus() } }
-    val window = (LocalContext.current as? android.app.Activity)?.window
+    val window = androidx.activity.compose.LocalActivity.current?.window
     LaunchedEffect(s.afr, s.videoFps) { window?.let { if (s.afr) matchFrameRate(it, s.videoFps) else resetFrameRate(it) } }
     BackHandler(enabled = s.canGoBack()) { s.back() } // touch/gesture back; the BACK key is handled below
 
@@ -210,6 +210,7 @@ fun TvApp(s: TvState) {
             Overlay.Settings -> SettingsScreen(s)
             Overlay.Audio -> TrackPicker(s, C.TRACK_TYPE_AUDIO)
             Overlay.Subtitles -> TrackPicker(s, C.TRACK_TYPE_TEXT)
+            Overlay.Quality -> QualityPicker(s)
             Overlay.StreamInfo -> StreamInfo(s)
             Overlay.Guide -> GuideScreen(s)
             Overlay.Search -> SearchScreen(s)
@@ -599,6 +600,50 @@ private fun TrackPicker(s: TvState, type: Int) {
             }
         }
         Focusable({ s.overlay = Overlay.None }) { Label(stringResource(R.string.close), Icons.Filled.Close) }
+    }
+}
+
+/** The video tracks of the stream, highest first, each with its group and index for an override. */
+internal fun videoTracks(s: TvState) = s.tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO && it.isSupported }
+    .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
+    .sortedWith(compareByDescending<Pair<androidx.media3.common.Tracks.Group, Int>> { it.first.getTrackFormat(it.second).height }.thenByDescending { it.first.getTrackFormat(it.second).bitrate })
+
+/** The resolution picked by hand on this stream, or null when the player picks it (auto). */
+internal fun pickedVideo(s: TvState) = videoTracks(s).firstOrNull { (g, _) -> s.player.trackSelectionParameters.overrides.containsKey(g.mediaTrackGroup) }
+    ?.takeIf { (g, i) -> g.isTrackSelected(i) }
+
+internal fun trackLabel(f: androidx.media3.common.Format, i: Int) =
+    listOfNotNull(f.height.takeIf { it > 0 }?.let { "${it}p" }, f.bitrate.takeIf { it > 0 }?.let { "%.1f Mbps".format(it / 1_000_000f) }).joinToString(" · ").ifEmpty { "#${i + 1}" }
+
+/** Resolution: auto (the player follows the connection) or one of the stream's video tracks, for this stream. */
+@Composable
+private fun QualityPicker(s: TvState) {
+    val tracks = videoTracks(s)
+    val picked = pickedVideo(s)
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val playing = s.player.videoFormat?.height?.takeIf { it > 0 }
+    Dialog(stringResource(R.string.quality), AspectIcon) {
+        Column(Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    Focusable({
+                        s.player.trackSelectionParameters = s.player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
+                        s.overlay = Overlay.None
+                    }, Modifier.fillMaxWidth().focusRequester(first)) {
+                        OptionRow(stringResource(R.string.quality_auto) + (if (picked == null && playing != null) " (${playing}p)" else ""), selected = picked == null)
+                    }
+                }
+                items(tracks) { (g, i) ->
+                    Focusable({
+                        s.player.trackSelectionParameters = s.player.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
+                        s.overlay = Overlay.None
+                    }, Modifier.fillMaxWidth()) { OptionRow(trackLabel(g.getTrackFormat(i), i), selected = picked?.first == g && picked.second == i) }
+                }
+            }
+        }
+        Hint(stringResource(R.string.quality_hint))
     }
 }
 

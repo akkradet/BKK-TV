@@ -46,7 +46,7 @@ fun encodeBackup(prefs: Map<String, *>): String = buildString {
 
 /** Backup text to preferences, or null when it is not a BKK TV backup or a line is broken. */
 fun decodeBackup(text: String): Map<String, Any>? {
-    val lines = text.removePrefix("﻿").replace("\r\n", "\n").split('\n').filter { it.isNotEmpty() }
+    val lines = text.removePrefix("\uFEFF").replace("\r\n", "\n").split('\n').filter { it.isNotEmpty() }
     if (lines.firstOrNull()?.trim() != BACKUP_HEADER || lines.size - 1 > BACKUP_MAX_ENTRIES) return null
     val out = LinkedHashMap<String, Any>()
     for (l in lines.drop(1)) {

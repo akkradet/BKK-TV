@@ -55,7 +55,7 @@ const val SEC_PLAYER = 5
 fun overlayForEmptyPlaylist(current: Overlay, settingsLocked: Boolean): Overlay? =
     if (current != Overlay.None || settingsLocked) null else Overlay.Settings
 
-enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, PlaylistPage, AddPlaylist, Reminder, More, Aspect, Url }
+enum class Overlay { None, Info, Sidebar, Settings, Audio, Subtitles, StreamInfo, Guide, Search, ChannelMenu, Hidden, Pin, Sleep, PlaylistPage, AddPlaylist, Reminder, More, Aspect, Url, Quality }
 
 /** Playlists that can be saved; each one that is on is fetched and held in memory, one after another (S8-2). */
 const val MAX_PLAYLISTS = 10
@@ -584,7 +584,11 @@ class TvState(private val ctx: Context, val store: Store, private val scope: Cor
 
     private fun startPlayback(ch: Channel) {
         failed = false
-        if (ch.key != current?.key) frameShown = false // a retry of the same channel keeps its last picture
+        if (ch.key != current?.key) {
+            frameShown = false // a retry of the same channel keeps its last picture
+            // a resolution picked by hand lasts only for its channel
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
+        }
         current = ch
         store.lastChannel = ch.key
         recordIds()

@@ -1,9 +1,12 @@
+@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+
 package com.bkktv.app
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Text
@@ -73,6 +76,7 @@ internal fun MoreDialog(s: TvState) {
     val tiles = buildList {
         if (audio) add(Tile(stringResource(R.string.audio), selectedLanguage(s, C.TRACK_TYPE_AUDIO) ?: "-", AudiotrackIcon) { s.overlay = Overlay.Audio })
         if (text) add(Tile(stringResource(R.string.subtitles), selectedLanguage(s, C.TRACK_TYPE_TEXT) ?: off, ClosedCaptionIcon) { s.overlay = Overlay.Subtitles })
+        if (videoTracks(s).size > 1) add(Tile(stringResource(R.string.quality), pickedVideo(s)?.let { (g, i) -> trackLabel(g.getTrackFormat(i), i).substringBefore(" ·") } ?: stringResource(R.string.quality_auto), Icons.Filled.Settings) { s.overlay = Overlay.Quality })
         if (ch != null) add(Tile(stringResource(R.string.aspect), stringResource(when (s.aspectOf(ch)) { ASPECT_ZOOM -> R.string.aspect_zoom; ASPECT_STRETCH -> R.string.aspect_stretch; else -> R.string.aspect_fit_short }), AspectIcon) { s.overlay = Overlay.Aspect })
         add(Tile(stringResource(R.string.sleep_timer), if (s.sleepAt > 0) stringResource(R.string.sleep_left, left) else off, TimerIcon) { s.overlay = Overlay.Sleep })
         s.previous?.let { p -> add(Tile(stringResource(R.string.previous_channel), "${p.number} · ${p.name}", SkipPreviousIcon) { s.overlay = Overlay.None; s.playPrevious() }) }
